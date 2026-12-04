@@ -1,0 +1,731 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'olaondj@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidEmailList(arr) {
+      return arr is list && arr.size() <= 6
+        && (arr.size() < 1 || (arr[0] is string && arr[0].size() >= 3 && arr[0].size() <= 160))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() >= 3 && arr[1].size() <= 160))
+        && (arr.size() < 3 || (arr[2] is string && arr[2].size() >= 3 && arr[2].size() <= 160))
+        && (arr.size() < 4 || (arr[3] is string && arr[3].size() >= 3 && arr[3].size() <= 160))
+        && (arr.size() < 5 || (arr[4] is string && arr[4].size() >= 3 && arr[4].size() <= 160))
+        && (arr.size() < 6 || (arr[5] is string && arr[5].size() >= 3 && arr[5].size() <= 160));
+    }
+
+    function isFamilyMember(familyEmails) {
+      return isVerifiedUser() && request.auth.token.email is string && request.auth.token.email in familyEmails;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.preferredPanel in ['general', 'admin', 'worker', 'family']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateContact(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'city', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'city', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() <= 30
+        && data.city is string && data.city.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
+          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'languages', 'bio', 'verificationStatus', 'availableForWork',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
+          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'languages', 'bio', 'verificationStatus', 'availableForWork',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.workerType in ['nurse', 'caregiver']
+        && data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+        && data.bmdcOrCertNo is string && data.bmdcOrCertNo.size() >= 2 && data.bmdcOrCertNo.size() <= 60
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 8
+        && data.serviceAreas[0] is string && data.serviceAreas[0].size() >= 2 && data.serviceAreas[0].size() <= 60
+        && data.shiftTypes is list && data.shiftTypes.size() >= 1 && data.shiftTypes.size() <= 4
+        && data.shiftTypes[0] is string && data.shiftTypes[0].size() >= 2 && data.shiftTypes[0].size() <= 30
+        && data.dailyRateBdt is number && data.dailyRateBdt >= 300 && data.dailyRateBdt <= 50000
+        && data.languages is string && data.languages.size() <= 100
+        && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 600
+        && data.verificationStatus in ['pending', 'verified', 'suspended']
+        && data.availableForWork is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerPrivateKyc(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'nidRef', 'fullAddress', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'nidRef', 'fullAddress', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 30
+        && data.nidRef is string && data.nidRef.size() >= 4 && data.nidRef.size() <= 40
+        && data.fullAddress is string && data.fullAddress.size() >= 4 && data.fullAddress.size() <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareRequest(data) {
+      return data.keys().hasAll([
+          'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
+          'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
+          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
+          'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
+          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.clientUid)
+        && data.clientFirstName is string && data.clientFirstName.size() >= 1 && data.clientFirstName.size() <= 60
+        && data.patientCategory in ['elder_parent', 'child_infant', 'post_surgery', 'special_needs']
+        && data.patientAgeLabel is string && data.patientAgeLabel.size() >= 1 && data.patientAgeLabel.size() <= 40
+        && data.careNeeds is string && data.careNeeds.size() >= 5 && data.careNeeds.size() <= 500
+        && data.requiredWorkerType in ['nurse', 'caregiver', 'either']
+        && data.cityArea is string && data.cityArea.size() >= 2 && data.cityArea.size() <= 100
+        && data.shiftType in ['8h_day', '12h_day', '12h_night', '24h_live_in']
+        && data.budgetBdt is number && data.budgetBdt >= 300 && data.budgetBdt <= 50000
+        && data.preferredWorkerId is string && data.preferredWorkerId.size() <= 128
+        && data.assignedWorkerId is string && data.assignedWorkerId.size() <= 128
+        && data.status in ['open', 'assigned', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareRequestPrivateContact(data) {
+      return data.keys().hasAll(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'updatedAt'])
+        && data.keys().hasOnly(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'updatedAt'])
+        && isValidId(data.clientUid)
+        && data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30
+        && data.streetAddress is string && data.streetAddress.size() >= 4 && data.streetAddress.size() <= 240
+        && isValidEmailList(data.familyEmails)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerApplication(data) {
+      return data.keys().hasAll([
+          'requestId', 'clientUid', 'workerUid', 'workerName',
+          'workerType', 'proposedRateBdt', 'pitchNote', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'clientUid', 'workerUid', 'workerName',
+          'workerType', 'proposedRateBdt', 'pitchNote', 'status', 'createdAt'
+        ])
+        && isValidId(data.requestId)
+        && isValidId(data.clientUid)
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 2 && data.workerName.size() <= 100
+        && data.workerType in ['nurse', 'caregiver']
+        && data.proposedRateBdt is number && data.proposedRateBdt >= 300 && data.proposedRateBdt <= 50000
+        && data.pitchNote is string && data.pitchNote.size() >= 5 && data.pitchNote.size() <= 300
+        && data.status in ['submitted', 'accepted', 'declined']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCareCase(data) {
+      return data.keys().hasAll([
+          'requestId', 'clientUid', 'clientName', 'patientName', 'patientAgeLabel',
+          'patientCategory', 'cityArea', 'careSummary', 'shiftType',
+          'assignedWorkerId', 'assignedWorkerName', 'assignedWorkerType',
+          'familyEmails', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'clientUid', 'clientName', 'patientName', 'patientAgeLabel',
+          'patientCategory', 'cityArea', 'careSummary', 'shiftType',
+          'assignedWorkerId', 'assignedWorkerName', 'assignedWorkerType',
+          'familyEmails', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.requestId)
+        && isValidId(data.clientUid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 100
+        && data.patientAgeLabel is string && data.patientAgeLabel.size() >= 1 && data.patientAgeLabel.size() <= 40
+        && data.patientCategory in ['elder_parent', 'child_infant', 'post_surgery', 'special_needs']
+        && data.cityArea is string && data.cityArea.size() >= 2 && data.cityArea.size() <= 100
+        && data.careSummary is string && data.careSummary.size() >= 5 && data.careSummary.size() <= 500
+        && data.shiftType in ['8h_day', '12h_day', '12h_night', '24h_live_in']
+        && isValidId(data.assignedWorkerId)
+        && data.assignedWorkerName is string && data.assignedWorkerName.size() >= 2 && data.assignedWorkerName.size() <= 100
+        && data.assignedWorkerType in ['nurse', 'caregiver']
+        && isValidEmailList(data.familyEmails)
+        && data.status in ['active', 'paused', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCareCasePrivateDetails(data) {
+      return data.keys().hasAll(['clientUid', 'emergencyPhone', 'streetAddress', 'doctorContact', 'updatedAt'])
+        && data.keys().hasOnly(['clientUid', 'emergencyPhone', 'streetAddress', 'doctorContact', 'updatedAt'])
+        && isValidId(data.clientUid)
+        && data.emergencyPhone is string && data.emergencyPhone.size() >= 6 && data.emergencyPhone.size() <= 30
+        && data.streetAddress is string && data.streetAddress.size() >= 4 && data.streetAddress.size() <= 240
+        && data.doctorContact is string && data.doctorContact.size() <= 140
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHourlyLog(data) {
+      return data.keys().hasAll([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails',
+          'workerUid', 'workerName', 'logDate', 'hourSlot',
+          'bloodPressure', 'pulseBpm', 'tempF', 'spo2', 'bloodSugarMmol',
+          'medicationGiven', 'mealHydration', 'moodMobility', 'notes',
+          'conditionFlag', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails',
+          'workerUid', 'workerName', 'logDate', 'hourSlot',
+          'bloodPressure', 'pulseBpm', 'tempF', 'spo2', 'bloodSugarMmol',
+          'medicationGiven', 'mealHydration', 'moodMobility', 'notes',
+          'conditionFlag', 'createdAt'
+        ])
+        && isValidId(data.caseId)
+        && isValidId(data.clientUid)
+        && isValidId(data.assignedWorkerId)
+        && isValidEmailList(data.familyEmails)
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 2 && data.workerName.size() <= 100
+        && data.logDate is string && data.logDate.size() == 10 && data.logDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.hourSlot is string && data.hourSlot.size() >= 3 && data.hourSlot.size() <= 20
+        && data.bloodPressure is string && data.bloodPressure.size() <= 24
+        && data.pulseBpm is number && data.pulseBpm >= 20 && data.pulseBpm <= 250
+        && data.tempF is number && data.tempF >= 90 && data.tempF <= 112
+        && data.spo2 is number && data.spo2 >= 50 && data.spo2 <= 100
+        && data.bloodSugarMmol is string && data.bloodSugarMmol.size() <= 20
+        && data.medicationGiven is string && data.medicationGiven.size() <= 200
+        && data.mealHydration is string && data.mealHydration.size() <= 200
+        && data.moodMobility is string && data.moodMobility.size() <= 140
+        && data.notes is string && data.notes.size() >= 2 && data.notes.size() <= 500
+        && data.conditionFlag in ['normal', 'attention', 'urgent']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDailyReport(data) {
+      return data.keys().hasAll([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails',
+          'workerUid', 'workerName', 'reportDate', 'overallCondition',
+          'daySummary', 'medicationsSummary', 'sleepAppetite',
+          'nextShiftNotes', 'doctorEscalation', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails',
+          'workerUid', 'workerName', 'reportDate', 'overallCondition',
+          'daySummary', 'medicationsSummary', 'sleepAppetite',
+          'nextShiftNotes', 'doctorEscalation', 'createdAt'
+        ])
+        && isValidId(data.caseId)
+        && isValidId(data.clientUid)
+        && isValidId(data.assignedWorkerId)
+        && isValidEmailList(data.familyEmails)
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 2 && data.workerName.size() <= 100
+        && data.reportDate is string && data.reportDate.size() == 10 && data.reportDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.overallCondition in ['stable', 'improving', 'needs_review', 'critical']
+        && data.daySummary is string && data.daySummary.size() >= 10 && data.daySummary.size() <= 1000
+        && data.medicationsSummary is string && data.medicationsSummary.size() >= 2 && data.medicationsSummary.size() <= 400
+        && data.sleepAppetite is string && data.sleepAppetite.size() >= 2 && data.sleepAppetite.size() <= 300
+        && data.nextShiftNotes is string && data.nextShiftNotes.size() <= 400
+        && data.doctorEscalation is bool
+        && data.createdAt is timestamp;
+    }
+
+    // --- 1. Admins ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    // --- 2. Users (Minimal account + Private PII subcollection) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredPanel', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'contact'
+          && isOwner(userId)
+          && isValidUserPrivateContact(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'contact'
+          && isValidUserPrivateContact(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'city', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    // --- 3. Workers (Caregivers & Nurses directory + Isolated KYC) ---
+    match /workers/{workerId} {
+      allow get: if isValidId(workerId) && (
+        existing().verificationStatus == 'verified'
+        || isOwner(workerId)
+        || isAdmin()
+      );
+      allow list: if isBootstrappedAdmin()
+        || existing().verificationStatus == 'verified'
+        || (isSignedIn() && existing().uid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(workerId)
+        && isOwner(workerId)
+        && isValidWorkerProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().verificationStatus == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(workerId)
+        && isValidWorkerProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'verificationStatus', 'availableForWork', 'dailyRateBdt', 'updatedAt'
+          ])) ||
+          (isOwner(workerId)
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'workerType', 'specialty', 'experienceYears',
+              'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+              'languages', 'bio', 'availableForWork', 'updatedAt'
+            ]))
+        );
+      allow delete: if isAdmin() && isValidId(workerId);
+
+      match /private/{docId} {
+        allow get: if isValidId(workerId) && isValidId(docId) && (isOwner(workerId) || isAdmin());
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(workerId)
+          && isValidId(docId)
+          && docId == 'kyc'
+          && isOwner(workerId)
+          && isValidWorkerPrivateKyc(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(workerId)
+          && isValidId(docId)
+          && docId == 'kyc'
+          && isValidWorkerPrivateKyc(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(workerId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'nidRef', 'fullAddress', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(workerId) && isValidId(docId);
+      }
+    }
+
+    // --- 4. Care Requests (Client service selection + Applications subcollection) ---
+    match /careRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isSignedIn() && (
+          existing().clientUid == request.auth.uid
+          || existing().assignedWorkerId == request.auth.uid
+          || existing().status == 'open'
+        ))
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          existing().clientUid == request.auth.uid
+          || existing().assignedWorkerId == request.auth.uid
+          || existing().status == 'open'
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCareRequest(incoming())
+        && incoming().clientUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().assignedWorkerId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCareRequest(incoming())
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'status', 'updatedAt'])) ||
+          (isOwner(existing().clientUid)
+            && existing().status == 'open'
+            && (
+              (incoming().status in ['open', 'cancelled']
+                && incoming().assignedWorkerId == ''
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'patientAgeLabel', 'careNeeds', 'requiredWorkerType', 'cityArea',
+                  'shiftType', 'budgetBdt', 'preferredWorkerId', 'status', 'updatedAt'
+                ])) ||
+              (incoming().status == 'assigned'
+                && isValidId(incoming().assignedWorkerId)
+                && exists(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId))
+                && get(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId)).data.verificationStatus == 'verified'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'status', 'updatedAt']))
+            ))
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+
+      match /private/{docId} {
+        allow get: if isValidId(requestId) && isValidId(docId) && (
+          isAdmin() ||
+          (isSignedIn() && (
+            get(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid == request.auth.uid ||
+            get(/databases/$(database)/documents/careRequests/$(requestId)).data.assignedWorkerId == request.auth.uid
+          ))
+        );
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(docId)
+          && docId == 'contact'
+          && isValidCareRequestPrivateContact(incoming())
+          && incoming().clientUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/careRequests/$(requestId))
+          && getAfter(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(docId)
+          && docId == 'contact'
+          && isValidCareRequestPrivateContact(incoming())
+          && incoming().clientUid == existing().clientUid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['contactPhone', 'streetAddress', 'familyEmails', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(requestId) && isValidId(docId);
+      }
+
+      match /applications/{workerId} {
+        allow get: if isValidId(requestId) && isValidId(workerId) && (
+          isAdmin() ||
+          (isSignedIn() && (
+            workerId == request.auth.uid ||
+            get(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid == request.auth.uid
+          ))
+        );
+        allow list: if isBootstrappedAdmin() || (
+          isSignedIn() && (
+            existing().workerUid == request.auth.uid ||
+            existing().clientUid == request.auth.uid
+          )
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(workerId)
+          && workerId == request.auth.uid
+          && isValidWorkerApplication(incoming())
+          && incoming().requestId == requestId
+          && incoming().workerUid == request.auth.uid
+          && incoming().status == 'submitted'
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/careRequests/$(requestId))
+          && get(/databases/$(database)/documents/careRequests/$(requestId)).data.status == 'open'
+          && incoming().clientUid == get(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid
+          && exists(/databases/$(database)/documents/workers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.verificationStatus == 'verified';
+        allow update: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(workerId)
+          && isValidWorkerApplication(incoming())
+          && incoming().requestId == existing().requestId
+          && incoming().clientUid == existing().clientUid
+          && incoming().workerUid == existing().workerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            isAdmin() ||
+            (isOwner(existing().clientUid)
+              && existing().status == 'submitted'
+              && incoming().status in ['accepted', 'declined']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          );
+        allow delete: if isAdmin() && isValidId(requestId) && isValidId(workerId);
+      }
+    }
+
+    // --- 5. Care Cases (Active Placements, Hourly Logs, End-of-Day Reports) ---
+    match /careCases/{caseId} {
+      allow get: if isValidId(caseId) && (
+        isAdmin() ||
+        (isSignedIn() && (
+          existing().clientUid == request.auth.uid
+          || existing().assignedWorkerId == request.auth.uid
+          || isFamilyMember(existing().familyEmails)
+        ))
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isSignedIn() && (
+          existing().clientUid == request.auth.uid
+          || existing().assignedWorkerId == request.auth.uid
+          || isFamilyMember(existing().familyEmails)
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(caseId)
+        && isValidCareCase(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/careRequests/$(incoming().requestId))
+        && exists(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId))
+        && get(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId)).data.verificationStatus == 'verified'
+        && (
+          isAdmin() ||
+          (incoming().clientUid == request.auth.uid
+            && get(/databases/$(database)/documents/careRequests/$(incoming().requestId)).data.clientUid == request.auth.uid)
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(caseId)
+        && isValidCareCase(incoming())
+        && incoming().requestId == existing().requestId
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().clientUid)
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails', 'status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(caseId);
+
+      match /private/{docId} {
+        allow get: if isValidId(caseId) && isValidId(docId) && (
+          isAdmin() ||
+          (isSignedIn() && (
+            get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid == request.auth.uid
+            || get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid
+            || isFamilyMember(get(/databases/$(database)/documents/careCases/$(caseId)).data.familyEmails)
+          ))
+        );
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(docId)
+          && docId == 'details'
+          && isValidCareCasePrivateDetails(incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/careCases/$(caseId))
+          && (
+            isAdmin() ||
+            (incoming().clientUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid == request.auth.uid)
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(docId)
+          && docId == 'details'
+          && isValidCareCasePrivateDetails(incoming())
+          && incoming().clientUid == existing().clientUid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(existing().clientUid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['emergencyPhone', 'streetAddress', 'doctorContact', 'updatedAt']))
+          );
+        allow delete: if isAdmin() && isValidId(caseId) && isValidId(docId);
+      }
+
+      match /hourlyLogs/{logId} {
+        allow get: if isValidId(caseId) && isValidId(logId) && (
+          isAdmin() ||
+          (isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          ))
+        );
+        allow list: if isBootstrappedAdmin() || (
+          isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          )
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(logId)
+          && isValidHourlyLog(incoming())
+          && incoming().caseId == caseId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/careCases/$(caseId))
+          && get(/databases/$(database)/documents/careCases/$(caseId)).data.status == 'active'
+          && incoming().clientUid == get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid
+          && incoming().assignedWorkerId == get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId
+          && (
+            isAdmin() ||
+            (incoming().workerUid == request.auth.uid
+              && get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid)
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(logId)
+          && isValidHourlyLog(incoming())
+          && incoming().caseId == existing().caseId
+          && incoming().clientUid == existing().clientUid
+          && incoming().assignedWorkerId == existing().assignedWorkerId
+          && incoming().workerUid == existing().workerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            isAdmin() ||
+            (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
+          );
+        allow delete: if isAdmin() && isValidId(caseId) && isValidId(logId);
+      }
+
+      match /dailyReports/{reportId} {
+        allow get: if isValidId(caseId) && isValidId(reportId) && (
+          isAdmin() ||
+          (isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          ))
+        );
+        allow list: if isBootstrappedAdmin() || (
+          isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          )
+        );
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(reportId)
+          && isValidDailyReport(incoming())
+          && incoming().caseId == caseId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/careCases/$(caseId))
+          && get(/databases/$(database)/documents/careCases/$(caseId)).data.status == 'active'
+          && incoming().clientUid == get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid
+          && incoming().assignedWorkerId == get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId
+          && (
+            isAdmin() ||
+            (incoming().workerUid == request.auth.uid
+              && get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid)
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(reportId)
+          && isValidDailyReport(incoming())
+          && incoming().caseId == existing().caseId
+          && incoming().clientUid == existing().clientUid
+          && incoming().assignedWorkerId == existing().assignedWorkerId
+          && incoming().workerUid == existing().workerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            isAdmin() ||
+            (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
+          );
+        allow delete: if isAdmin() && isValidId(caseId) && isValidId(reportId);
+      }
+    }
+  }
+}

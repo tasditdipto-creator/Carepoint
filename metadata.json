@@ -1,0 +1,6 @@
+{
+  "name": "ShebaCare BD",
+  "description": "Elder, child, and home nursing caregiver agency platform for Bangladesh with real-time family hourly and end-of-day medical reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
