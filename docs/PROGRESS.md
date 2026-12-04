@@ -11,13 +11,16 @@ Phase 1 — **in progress**, in 6 parts, one pull request each:
 6. Homepage rebuild + SEO pages, AI Care Assistant upgrade, legal pages (1.17–1.19)
 
 ## Decisions
-- Super admin: the owner's Gmail, tasditdipto@gmail.com. Set it as the server setting `SUPER_ADMIN_EMAIL` at deploy time (it is not in the code).
+- Super admin: the owner's Gmail, tasditdipto@gmail.com — bootstrapped once with a `staffInvites/` document created in the Firebase console (not in the code).
+- **Free plan for now (owner's choice, 5 Dec 2026):** Firebase Spark. Website, sign-in, database and staff roles work; the AI Care Assistant shows "coming soon". Upgrade path is ready: `firebase.blaze.json`, `functions/`, `WITH_SERVER=1` setup, repo variable `USE_BLAZE=true` (docs/DEPLOY.md).
+- Staff roles moved from server-set custom claims to Firestore `staff/{uid}` documents + `staffInvites/{email}` (works without a server). Replaces the Phase 0.2 claims design.
 - Firebase: new project **carepoint-f0e6c** owned by the owner. Google sign-in on; Firestore `(default)` in asia-south1 (Mumbai), production mode; rules published; web app `carepoint-web` registered. Gemini-in-Firebase and Google Analytics turned off (Analytics comes back with cookie consent in 1.17).
 - Public web settings live in `.env.production` (committed; not secret).
 - AI uses **Vertex AI** with the functions' service account (no Gemini API key).
 - Deploys: GitHub Actions + Workload Identity Federation (no keys). See `docs/DEPLOY.md`.
 - Package manager: npm (`bun.lock` removed).
 - Staff roles for now: all four roles can use the admin panel; only `super_admin` manages the team. Finer permissions (e.g. finance read-only) come with Phase 1 payments.
+- Later Phase 1 items that need a server (urgent-alert SMS/WhatsApp, payment confirmation, quick-visit matching, scheduled jobs) will wait for Blaze or be designed to work without it where safe.
 - Booking: a client's choice of worker waits for staff approval (`pending_approval`) before care starts.
 
 ## Done (Phase 0)
@@ -46,13 +49,13 @@ Phase 1 — **in progress**, in 6 parts, one pull request each:
 - The server (`server.ts`) needs `FIREBASE_PROJECT_ID` and Google credentials for roles and the AI limit; Phase 1.1 moves server code to Cloud Functions.
 
 ## Phase 1 — part 1 (go online)
-- Server code moved to `functions/` (Cloud Functions 2nd gen, Node 22, asia-south1, service account `carepoint-functions`).
+- Server code moved to `functions/` (Cloud Functions 2nd gen, Node 22, asia-south1, service account `carepoint-functions`) — ready for Blaze, not deployed on the free plan.
 - `server.ts` is now only the local dev server and reuses `functions/src/app.ts`.
-- `firebase.json`: Hosting (SPA + `/api/**` → function `api`), functions, Firestore rules; caching and security headers.
-- `.github/workflows/deploy.yml`: deploys on every merge to `main` once the repo variables exist.
-- `scripts/setup-google-cloud.sh`: one-time setup (services, service accounts, GitHub link, Hosting site).
-- Waiting on: owner upgrades to Blaze → run setup script in Cloud Shell → set repo variables → first deploy.
+- `firebase.json` (free plan): Hosting (SPA) + Firestore rules, caching and security headers. `firebase.blaze.json` adds `/api/**` → function `api`.
+- `.github/workflows/deploy.yml`: deploys hosting + rules on every merge to `main` (adds functions when `USE_BLAZE=true`).
+- `scripts/setup-google-cloud.sh`: one-time setup (free services, deployer service account, GitHub link, Hosting site; `WITH_SERVER=1` adds the server parts).
+- Staff roles via Firestore `staff/` + `staffInvites/`; Team & Roles screen invites by email; 8 new rules tests.
 
 ## Open questions for the owner
-1. Upgrade Firebase to Blaze (with a budget alert).
+1. (Later) Upgrade Firebase to Blaze when ready for the AI assistant and server features.
 2. Later Phase 1 [ASK] items: hotline/WhatsApp numbers, logo files, price list, SMS provider, SSLCommerz account.

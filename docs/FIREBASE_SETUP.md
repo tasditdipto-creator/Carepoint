@@ -43,6 +43,6 @@ Button names in Google's consoles change from time to time, so if a label looks 
 4. **Save**.
 
 ## 8. Super admin
-Nothing to click. When the server is deployed, its setting `SUPER_ADMIN_EMAIL` is set to your Gmail.
-The first time you sign in with that Gmail, Carepoint makes you super admin automatically.
-After that you can add your team from **Super Admin → Team & Roles**.
+Done once in the Firebase console: an invite document `staffInvites/<your gmail>` with role `super_admin`.
+The first time you sign in to Carepoint with that Gmail, you become super admin automatically.
+After that you invite your team from **Super Admin → Team & Roles**.

@@ -1,6 +1,5 @@
 import express from 'express';
 import type { Express } from 'express';
-import { registerStaffRoutes } from './admin.js';
 import { aiDoctorAdvice } from './ai.js';
 
 /**
@@ -14,7 +13,6 @@ export function createApiApp(): Express {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
-  registerStaffRoutes(app);
   app.post('/api/ai-doctor-advice', aiDoctorAdvice);
 
   // Unknown /api paths get a clear JSON 404 instead of the web page.

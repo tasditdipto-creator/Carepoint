@@ -2,21 +2,24 @@
 # One-time Google Cloud setup for Carepoint's automatic deploys.
 # Run it in Google Cloud Shell (console.cloud.google.com → ">_" button), signed in as the owner:
 #
-#   curl -sSL https://raw.githubusercontent.com/tasditdipto-creator/Carepoint/main/scripts/setup-google-cloud.sh | bash
+#   Free (Spark) plan:  curl -sSL https://raw.githubusercontent.com/tasditdipto-creator/Carepoint/main/scripts/setup-google-cloud.sh | bash
+#   After upgrading to Blaze (adds the /api server):
+#                       curl -sSL https://raw.githubusercontent.com/tasditdipto-creator/Carepoint/main/scripts/setup-google-cloud.sh | WITH_SERVER=1 bash
 #
 # It is safe to run more than once. It creates NO keys or passwords:
 #   1. turns on the Google Cloud services Carepoint needs,
-#   2. makes a service account for the /api server (Firestore, Firebase Auth, Vertex AI only),
+#   2. (Blaze only) makes a service account for the /api server (Firestore, Firebase Auth, Vertex AI only),
 #   3. makes a service account that GitHub Actions uses to deploy,
 #   4. links GitHub to it with Workload Identity Federation (only this repo's main branch),
 #   5. creates the Firebase Hosting site if it doesn't exist yet,
-# then prints the two values to put in the GitHub repo settings (Claude does that step).
+# then prints the values to put in the GitHub repo settings (Claude does that step).
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:-carepoint-f0e6c}"
 GITHUB_REPO="${GITHUB_REPO:-tasditdipto-creator/Carepoint}"
 POOL_ID="github"
 PROVIDER_ID="carepoint-repo"
+WITH_SERVER="${WITH_SERVER:-0}"
 RUNTIME_SA_NAME="carepoint-functions"
 DEPLOY_SA_NAME="github-deployer"
 
@@ -27,12 +30,18 @@ RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 DEPLOY_SA="${DEPLOY_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 
 echo "-- 1/5 Turning on services (takes a minute)…"
+# Free services (no billing needed): deploys, hosting, rules.
 gcloud services enable \
-  cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com eventarc.googleapis.com pubsub.googleapis.com \
-  compute.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
+  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
   firebasehosting.googleapis.com firebaserules.googleapis.com firestore.googleapis.com \
-  aiplatform.googleapis.com apikeys.googleapis.com cloudbilling.googleapis.com
+  apikeys.googleapis.com
+if [ "${WITH_SERVER}" = "1" ]; then
+  # Need the Blaze plan (billing).
+  gcloud services enable \
+    cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
+    artifactregistry.googleapis.com eventarc.googleapis.com pubsub.googleapis.com \
+    compute.googleapis.com aiplatform.googleapis.com cloudbilling.googleapis.com
+fi
 
 grant() { # grant <member> <role>
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
@@ -40,30 +49,37 @@ grant() { # grant <member> <role>
   echo "   granted $2"
 }
 
-echo "-- 2/5 Service account for the /api server: ${RUNTIME_SA}"
-gcloud iam service-accounts describe "${RUNTIME_SA}" >/dev/null 2>&1 || \
-  gcloud iam service-accounts create "${RUNTIME_SA_NAME}" \
-    --display-name="Carepoint API (Cloud Functions)"
-for ROLE in roles/datastore.user roles/firebaseauth.admin roles/aiplatform.user; do
-  grant "serviceAccount:${RUNTIME_SA}" "${ROLE}"
-done
-
-# Cloud Functions builds run as the default compute service account.
-BUILD_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-if gcloud iam service-accounts describe "${BUILD_SA}" >/dev/null 2>&1; then
-  grant "serviceAccount:${BUILD_SA}" roles/cloudbuild.builds.builder
+if [ "${WITH_SERVER}" = "1" ]; then
+  echo "-- 2/5 Service account for the /api server: ${RUNTIME_SA}"
+  gcloud iam service-accounts describe "${RUNTIME_SA}" >/dev/null 2>&1 || \
+    gcloud iam service-accounts create "${RUNTIME_SA_NAME}" \
+      --display-name="Carepoint API (Cloud Functions)"
+  for ROLE in roles/datastore.user roles/firebaseauth.admin roles/aiplatform.user; do
+    grant "serviceAccount:${RUNTIME_SA}" "${ROLE}"
+  done
+  # Cloud Functions builds run as the default compute service account.
+  BUILD_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+  if gcloud iam service-accounts describe "${BUILD_SA}" >/dev/null 2>&1; then
+    grant "serviceAccount:${BUILD_SA}" roles/cloudbuild.builds.builder
+  fi
+else
+  echo "-- 2/5 /api server: skipped (free plan). Re-run with WITH_SERVER=1 after upgrading to Blaze."
 fi
 
 echo "-- 3/5 Service account for GitHub deploys: ${DEPLOY_SA}"
 gcloud iam service-accounts describe "${DEPLOY_SA}" >/dev/null 2>&1 || \
   gcloud iam service-accounts create "${DEPLOY_SA_NAME}" \
     --display-name="GitHub Actions deployer (no keys)"
-for ROLE in roles/firebase.admin roles/cloudfunctions.admin roles/run.admin \
-            roles/iam.serviceAccountUser roles/artifactregistry.admin \
-            roles/cloudbuild.builds.editor roles/serviceusage.serviceUsageConsumer \
+for ROLE in roles/firebase.admin roles/serviceusage.serviceUsageConsumer \
             roles/serviceusage.apiKeysViewer; do
   grant "serviceAccount:${DEPLOY_SA}" "${ROLE}"
 done
+if [ "${WITH_SERVER}" = "1" ]; then
+  for ROLE in roles/cloudfunctions.admin roles/run.admin roles/iam.serviceAccountUser \
+              roles/artifactregistry.admin roles/cloudbuild.builds.editor; do
+    grant "serviceAccount:${DEPLOY_SA}" "${ROLE}"
+  done
+fi
 
 echo "-- 4/5 Linking GitHub (${GITHUB_REPO}, main branch only) — no keys"
 gcloud iam workload-identity-pools describe "${POOL_ID}" --location=global >/dev/null 2>&1 || \
@@ -101,3 +117,4 @@ echo "== Done. Values for GitHub (Settings → Secrets and variables → Actions
 echo "GCP_WORKLOAD_IDENTITY_PROVIDER=projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL_ID}/providers/${PROVIDER_ID}"
 echo "GCP_DEPLOY_SERVICE_ACCOUNT=${DEPLOY_SA}"
 echo "FIREBASE_PROJECT_ID=${PROJECT_ID}"
+if [ "${WITH_SERVER}" = "1" ]; then echo "USE_BLAZE=true"; fi

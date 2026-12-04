@@ -1,8 +1,10 @@
 name: Deploy
 
 # Puts Carepoint online every time something is merged into main.
-# Deploys: the website (Firebase Hosting), the /api server (Cloud Functions)
-# and the database security rules (firestore.rules).
+#
+# Free (Spark) plan — default: the website (Firebase Hosting) + the database security rules.
+# Blaze plan — set the repo variable USE_BLAZE=true: also deploys the /api server
+# (Cloud Functions: AI Care Assistant) using firebase.blaze.json.
 #
 # Uses Workload Identity Federation: GitHub proves who it is to Google directly,
 # so there is NO service-account key or password stored anywhere.
@@ -29,6 +31,7 @@ jobs:
     timeout-minutes: 30
     env:
       PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'carepoint-f0e6c' }}
+      USE_BLAZE: ${{ vars.USE_BLAZE || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,28 +44,25 @@ jobs:
             functions/package-lock.json
 
       - name: Install
-        run: |
-          npm ci
-          npm ci --prefix functions
+        run: npm ci
 
       - name: Check
-        run: |
-          npm run lint
-          npm --prefix functions run lint
+        run: npm run lint
 
       # Uses the public web settings in .env.production
       - name: Build website
         run: npm run build
 
-      - name: Server settings
+      - name: Prepare server (Blaze plan only)
+        if: ${{ env.USE_BLAZE == 'true' }}
         env:
-          SUPER_ADMIN_EMAIL: ${{ vars.SUPER_ADMIN_EMAIL }}
           AI_DAILY_LIMIT: ${{ vars.AI_DAILY_LIMIT || '10' }}
           AI_MODEL: ${{ vars.AI_MODEL || 'gemini-4-hydrogen' }}
           AI_LOCATION: ${{ vars.AI_LOCATION || 'global' }}
         run: |
+          npm ci --prefix functions
+          npm --prefix functions run lint
           {
-            echo "SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL}"
             echo "AI_DAILY_LIMIT=${AI_DAILY_LIMIT}"
             echo "AI_MODEL=${AI_MODEL}"
             echo "AI_LOCATION=${AI_LOCATION}"
@@ -75,9 +75,13 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Deploy to Firebase
-        run: >
-          npx firebase deploy
-          --only hosting,functions,firestore:rules
-          --project "${PROJECT_ID}"
-          --non-interactive
-          --force
+        run: |
+          if [ "${USE_BLAZE}" = "true" ]; then
+            npx firebase deploy --config firebase.blaze.json \
+              --only hosting,functions,firestore:rules \
+              --project "${PROJECT_ID}" --non-interactive --force
+          else
+            npx firebase deploy \
+              --only hosting,firestore:rules \
+              --project "${PROJECT_ID}" --non-interactive
+          fi

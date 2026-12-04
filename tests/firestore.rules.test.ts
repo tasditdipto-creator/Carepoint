@@ -15,6 +15,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -51,8 +52,11 @@ const clientDb = () => db(CLIENT, VERIFIED(CLIENT_EMAIL));
 const familyDb = () => db('family_1', VERIFIED(FAMILY_EMAIL));
 const workerDb = (uid = WORKER) => db(uid, VERIFIED(`${uid}@example.com`));
 const strangerDb = () => db(STRANGER, VERIFIED('stranger@example.com'));
-const superDb = () => db(SUPER, { ...VERIFIED('owner@example.com'), role: 'super_admin' });
-const managerDb = () => db(MANAGER, { ...VERIFIED('manager@example.com'), role: 'care_manager' });
+// Staff roles come from staff/{uid} documents (seeded below), not from the sign-in token.
+const superDb = () => db(SUPER, VERIFIED('owner@example.com'));
+const managerDb = () => db(MANAGER, VERIFIED('manager@example.com'));
+const NEW_HIRE_EMAIL = 'newhire@example.com';
+const newHireDb = () => db('newhire_1', VERIFIED(NEW_HIRE_EMAIL));
 
 const now = () => Timestamp.now();
 
@@ -158,6 +162,8 @@ async function seed() {
       clientUid: CLIENT, emergencyPhone: '+8801711111111', streetAddress: 'House 18, Gulshan-2', doctorContact: 'Dr. Rahman', updatedAt: t,
     });
     await setDoc(doc(f, 'careCases', 'case_1', 'hourlyLogs', 'log_1'), { ...hourlyLog(), createdAt: t });
+    await setDoc(doc(f, 'staff', SUPER), { uid: SUPER, email: 'owner@example.com', displayName: 'Owner', role: 'super_admin', updatedAt: t });
+    await setDoc(doc(f, 'staff', MANAGER), { uid: MANAGER, email: 'manager@example.com', displayName: 'Manager', role: 'care_manager', updatedAt: t });
   });
 }
 
@@ -237,10 +243,12 @@ describe('Dirty dozen (original attack list)', () => {
     await assertSucceeds(getDoc(doc(managerDb(), 'workers', WORKER, 'private', 'kyc')));
   });
 
-  it('10. an email alone gives no admin power (roles come only from the server)', async () => {
+  it('10. an email or a forged token claim gives no admin power (roles come from staff docs)', async () => {
     const pretender = db('pretender', VERIFIED('owner@example.com'));
     await assertFails(getDocs(collection(pretender, 'careCases')));
     await assertFails(getDocs(collection(pretender, 'staff')));
+    const forged = db('forger', { ...VERIFIED('forger@example.com'), role: 'super_admin' });
+    await assertFails(getDocs(collection(forged, 'careCases')));
   });
 
   it('11. invalid document ids are rejected', async () => {
@@ -268,10 +276,58 @@ describe('Staff roles (0.2 / 0.6)', () => {
     await assertFails(getDocs(collection(strangerDb(), 'careCases')));
   });
 
-  it('only the super admin can read the staff list, and nobody writes it from the app', async () => {
+  it('only the super admin can read the staff list', async () => {
     await assertSucceeds(getDocs(collection(superDb(), 'staff')));
     await assertFails(getDocs(collection(managerDb(), 'staff')));
-    await assertFails(setDoc(doc(superDb(), 'staff', 'someone'), { uid: 'someone', role: 'super_admin' }));
+  });
+
+  it('nobody can make themselves staff without an invite', async () => {
+    const me = newHireDb();
+    await assertFails(setDoc(doc(me, 'staff', 'newhire_1'), {
+      uid: 'newhire_1', email: NEW_HIRE_EMAIL, displayName: 'New Hire', role: 'super_admin', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('only the super admin can invite', async () => {
+    const invite = { email: NEW_HIRE_EMAIL, role: 'care_manager', createdAt: serverTimestamp() };
+    await assertFails(setDoc(doc(managerDb(), 'staffInvites', NEW_HIRE_EMAIL), { ...invite, invitedBy: MANAGER }));
+    await assertSucceeds(setDoc(doc(superDb(), 'staffInvites', NEW_HIRE_EMAIL), { ...invite, invitedBy: SUPER }));
+  });
+
+  it('an invited person accepts with exactly the invited role', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'staffInvites', NEW_HIRE_EMAIL), {
+        email: NEW_HIRE_EMAIL, role: 'care_manager', invitedBy: SUPER, createdAt: Timestamp.now(),
+      });
+    });
+    const me = newHireDb();
+    const member = (role: string) => ({ uid: 'newhire_1', email: NEW_HIRE_EMAIL, displayName: 'New Hire', role, updatedAt: serverTimestamp() });
+    await assertFails(setDoc(doc(me, 'staff', 'newhire_1'), member('super_admin')));
+    const batch = writeBatch(me);
+    batch.set(doc(me, 'staff', 'newhire_1'), member('care_manager'));
+    batch.delete(doc(me, 'staffInvites', NEW_HIRE_EMAIL));
+    await assertSucceeds(batch.commit());
+    await assertSucceeds(getDocs(collection(newHireDb(), 'careRequests')));
+  });
+
+  it('someone else cannot use an invite meant for another email', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'staffInvites', NEW_HIRE_EMAIL), {
+        email: NEW_HIRE_EMAIL, role: 'care_manager', invitedBy: SUPER, createdAt: Timestamp.now(),
+      });
+    });
+    await assertFails(getDoc(doc(strangerDb(), 'staffInvites', NEW_HIRE_EMAIL)));
+    await assertFails(setDoc(doc(strangerDb(), 'staff', STRANGER), {
+      uid: STRANGER, email: NEW_HIRE_EMAIL, displayName: 'X', role: 'care_manager', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('the super admin changes or removes others, but never themselves', async () => {
+    await assertSucceeds(updateDoc(doc(superDb(), 'staff', MANAGER), { role: 'finance', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(superDb(), 'staff', SUPER), { role: 'finance', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(managerDb(), 'staff', MANAGER), { role: 'super_admin', updatedAt: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(doc(superDb(), 'staff', MANAGER)));
+    await assertFails(deleteDoc(doc(superDb(), 'staff', SUPER)));
   });
 
   it('staff can verify a worker', async () => {

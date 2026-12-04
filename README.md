@@ -32,9 +32,10 @@ Merging into `main` deploys the live site automatically. See `docs/DEPLOY.md`.
 
 ## Settings (environment variables)
 All settings are listed in `.env.example`. The `VITE_FIREBASE_*` values are the public web settings.
-`GEMINI_API_KEY`, `SUPER_ADMIN_EMAIL` and service-account credentials are server-only and must never be committed.
+Server settings (AI limits, optional `GEMINI_API_KEY` for local testing, service-account credentials) are
+server-only and must never be committed.
 
 ## Staff roles
-Roles (`super_admin`, `care_manager`, `nurse_supervisor`, `finance`) are set by the server.
-The Google account in `SUPER_ADMIN_EMAIL` becomes super admin on first sign-in and can add the team from
-**Super Admin → Team & Roles**.
+Roles (`super_admin`, `care_manager`, `nurse_supervisor`, `finance`) live in Firestore `staff/{uid}` documents.
+The super admin invites people by email from **Super Admin → Team & Roles**; the invite turns into a role
+when that person signs in with the same Google account. Works on the free Firebase plan.
