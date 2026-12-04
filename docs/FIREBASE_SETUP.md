@@ -43,6 +43,6 @@ Button names in Google's consoles change from time to time, so if a label looks 
 4. **Save**.
 
 ## 8. Super admin
-Done once in the Firebase console: an invite document `staffInvites/<your gmail>` with role `super_admin`.
+Done once with GitHub → Actions → **Make super admin** (type your Gmail), which creates an invite with role `super_admin`.
 The first time you sign in to Carepoint with that Gmail, you become super admin automatically.
 After that you invite your team from **Super Admin → Team & Roles**.
