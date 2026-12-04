@@ -1,24 +1,45 @@
-# Carepoint Security Specification (Phase 0)
+# Carepoint Security Specification
 
-## 1. Data Invariants
-1. **Self-Assigned Privilege Prevention**: A user registering a `workers/{workerId}` profile MUST set `verificationStatus == 'pending'` and `uid == request.auth.uid`. Only an agency Super Admin (`isAdmin()`) can transition `verificationStatus` to `'verified'` or `'suspended'`.
-2. **PII Isolation**: Phone numbers, street addresses, NID references, and email addresses are stored in `/private/*` subcollections (`users/{id}/private/contact`, `workers/{id}/private/kyc`, `careRequests/{id}/private/contact`, `careCases/{id}/private/details`) and are strictly inaccessible to general visitors or non-assigned workers.
-3. **Master Gate on Applications**: Only a verified worker (`workers/$(request.auth.uid).verificationStatus == 'verified'`) may create a `careRequests/{requestId}/applications/{workerId}` document, and only if `workerId == request.auth.uid` and the parent `careRequest.status == 'open'`.
-4. **Master Gate on Hourly & End-of-Day Logs**: A `careCases/{caseId}/hourlyLogs/{logId}` or `dailyReports/{reportId}` document may ONLY be created by the currently assigned worker (`get(careCases/caseId).data.assignedWorkerId == request.auth.uid`) while `status == 'active'`, or by an Admin.
-5. **Terminal State Locking**: Once a `careRequest` reaches `'assigned'` or `'cancelled'`, or a `careCase` reaches `'completed'`, non-admin users cannot mutate it.
-6. **Temporal Integrity**: All `createdAt` and `updatedAt` timestamps must strictly equal `request.time`.
-7. **Zero Query Trust**: Every `allow list` rule evaluates `resource.data` against `request.auth` or verified public status without any `get()` or `exists()` calls.
+The rules live in `firestore.rules`. Every item below is checked by an automated test in
+`tests/firestore.rules.test.ts` (run with `npm run test:rules`; also runs on GitHub for every push).
 
-## 2. The "Dirty Dozen" Attack Payloads
-1. **Self-Verification Spoof**: Worker submits `workers/{uid}` on create with `verificationStatus: 'verified'`. -> `PERMISSION_DENIED`.
-2. **Worker Rate/Verification Tampering**: Worker updates `workers/{uid}` trying to change `verificationStatus` from `'pending'` to `'verified'`. -> `PERMISSION_DENIED`.
-3. **Ghost Field Shadow Write**: Client creates `careRequests/{id}` with extra field `isPriorityVip: true`. -> `PERMISSION_DENIED`.
-4. **Unverified Worker Applying to Case**: Pending worker creates `careRequests/{reqId}/applications/{uid}`. -> `PERMISSION_DENIED`.
-5. **Impersonated Worker Application**: Verified worker A creates `careRequests/{reqId}/applications/{workerB_uid}` with `workerUid: workerB_uid`. -> `PERMISSION_DENIED`.
-6. **Orphaned Hourly Log**: Non-assigned worker tries to create `careCases/{caseId}/hourlyLogs/{logId}`. -> `PERMISSION_DENIED`.
-7. **Completed Case Log Injection**: Assigned worker tries to add an `hourlyLog` after `careCase.status` is `'completed'`. -> `PERMISSION_DENIED`.
-8. **Client Timestamp Forgery**: Client creates `careRequests/{id}` with backdated `createdAt: "2020-01-01T00:00:00Z"`. -> `PERMISSION_DENIED`.
-9. **PII Scraping on Worker KYC**: Signed-in client calls `getDoc(doc(db, 'workers', otherUid, 'private', 'kyc'))`. -> `PERMISSION_DENIED`.
-10. **Unverified Email Admin Spoof**: Token with `email: 'olaondj@gmail.com'` and `email_verified: false` reads `admins`. -> `PERMISSION_DENIED`.
-11. **ID Poisoning**: Client writes to `careRequests/{1500_char_invalid_id}` or `careRequests/bad$id`. -> `PERMISSION_DENIED`.
-12. **Family Log Tampering**: Family member tries to edit or delete a nurse's `hourlyLogs` or `dailyReports`. -> `PERMISSION_DENIED`.
+## 1. Who is who
+- **Staff roles** (`super_admin`, `care_manager`, `nurse_supervisor`, `finance`) are Firebase Auth custom claims.
+  Only the server can set them (`server/admin.ts`). The first super admin comes from the server setting
+  `SUPER_ADMIN_EMAIL`. No email address is written in the rules or the app code.
+- **Clients** own their care requests. **Workers** own their profile. **Family viewers** are the emails a client invites.
+
+## 2. Data invariants
+1. **No self-verification**: a new `workers/{uid}` profile must be `pending` with `uid == request.auth.uid`. Only staff can verify or suspend.
+2. **Private data is separate**: phone numbers, addresses, NID and emails live in `private/*` subcollections
+   (`users/{id}/private/contact`, `workers/{id}/private/kyc`, `careRequests/{id}/private/contact`, `careCases/{id}/private/details`).
+3. **Only verified workers apply**, only in their own name, and only to `open` requests.
+4. **Agency approval before care starts**: a client can only move a request from `open` to `pending_approval`
+   by choosing a verified worker. Only staff can set `assigned` and create the `careCases` document, in the same batch.
+5. **Address after assignment**: the chosen worker can read the client's private contact only when the request is `assigned`.
+6. **Invited family viewers** can read the case, hourly logs and daily reports, but not `careCases/{id}/private/details`
+   (address, emergency phone, doctor contact).
+7. **Logs**: only the assigned worker (or staff) writes hourly logs and daily reports, only while the case is `active`,
+   and each one must carry exactly the case's `familyEmails` list. Families cannot edit clinical entries.
+8. **Locked states**: non-staff cannot change a request after `assigned`/`cancelled`, or a case after `completed`.
+9. **Timestamps**: `createdAt`/`updatedAt` must equal the server time.
+10. **Staff directory** (`staff/*`) is written only by the server; only the super admin can list it.
+11. **Valid ids**: 1–128 characters, letters, numbers, `_` and `-` only.
+
+## 3. Attack cases (all must be denied)
+1. Worker registers as already verified.
+2. Worker changes their own verification status.
+3. Extra "ghost" field on a care request (e.g. `isPriorityVip`).
+4. Unverified worker applies to a request.
+5. Worker applies in another worker's name.
+6. Non-assigned worker writes an hourly log.
+7. Hourly log after the case is completed.
+8. Back-dated `createdAt`.
+9. Someone else reads a worker's private KYC.
+10. Signed-in user with no staff role lists all cases or the staff list (an email alone gives no power).
+11. Invalid or very long document id.
+12. Family member or client edits a nurse's clinical log.
+13. Client sets a request to `assigned` or creates a care case directly.
+14. Chosen worker reads the client's address while approval is pending.
+15. Invited family viewer reads the case's private address details.
+16. Worker adds an extra email to a log's family list.
