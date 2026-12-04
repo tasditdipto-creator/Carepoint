@@ -34,6 +34,7 @@ import {
   subscribeFamilyCareCases,
   syncCaseFamilyEmails,
 } from '../services/careService';
+import { formatDhakaDateTime } from '../lib/time';
 
 interface FamilyPanelProps {
   user: User | null;
@@ -311,7 +312,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
       `Shift: ${SHIFT_TYPE_LABELS[activeCase.shiftType]}`,
       privateDetails?.doctorContact ? `Doctor Contact: ${privateDetails.doctorContact}` : '',
       `Filter Period: ${selectedDateFilter === 'all' ? 'All Recorded Dates' : selectedDateFilter}`,
-      `Generated: ${new Date().toLocaleString()}`,
+      `Generated: ${formatDhakaDateTime()}`,
       '',
       '--- HOUR-BY-HOUR VITALS & OBSERVATIONS ---',
     ].filter(Boolean);

@@ -45,34 +45,15 @@ import {
   submitWorkerApplication,
   upsertWorkerProfile,
 } from '../services/careService';
+import { dhakaDateIso, dhakaHour, hourSlotLabel, hourSlotsForShift } from '../lib/time';
 
 interface WorkerPanelProps {
   user: User | null;
   onSignIn: () => void;
 }
 
-const HOUR_SLOTS = [
-  '06:00 AM',
-  '07:00 AM',
-  '08:00 AM',
-  '09:00 AM',
-  '10:00 AM',
-  '11:00 AM',
-  '12:00 PM',
-  '01:00 PM',
-  '02:00 PM',
-  '03:00 PM',
-  '04:00 PM',
-  '05:00 PM',
-  '06:00 PM',
-  '07:00 PM',
-  '08:00 PM',
-  '09:00 PM',
-  '10:00 PM',
-  '11:00 PM',
-];
-
-const todayIso = () => new Date().toISOString().slice(0, 10);
+// Dates use Bangladesh time, so early-morning logs get the right date.
+const todayIso = () => dhakaDateIso();
 
 export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'choices' | 'patients'>('profile');
@@ -115,7 +96,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
 
   // Hourly Log Form
   const [logDate, setLogDate] = useState(todayIso());
-  const [hourSlot, setHourSlot] = useState('09:00 AM');
+  const [hourSlot, setHourSlot] = useState(() => hourSlotLabel(dhakaHour()));
   const [bloodPressure, setBloodPressure] = useState('120/80 mmHg');
   const [pulseBpm, setPulseBpm] = useState(76);
   const [tempF, setTempF] = useState(98.4);
@@ -1033,7 +1014,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                           onChange={(e) => setHourSlot(e.target.value)}
                           className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                         >
-                          {HOUR_SLOTS.map((slot) => (
+                          {hourSlotsForShift(activeCase?.shiftType).map((slot) => (
                             <option key={slot} value={slot}>
                               {slot}
                             </option>
