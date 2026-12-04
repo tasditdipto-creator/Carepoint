@@ -20,20 +20,26 @@ let cached: AdminServices | null | undefined;
 
 /**
  * Firebase Admin SDK, used only on the server.
- * Needs FIREBASE_PROJECT_ID. Credentials come automatically on Google Cloud,
- * or from GOOGLE_APPLICATION_CREDENTIALS (a service-account file) when running locally.
+ * Credentials come automatically on Google Cloud, or from
+ * GOOGLE_APPLICATION_CREDENTIALS (a service-account file) when running locally.
  * Returns null when the server isn't configured, so callers can answer with a clear message.
  */
 export function getAdmin(): AdminServices | null {
   if (cached !== undefined) return cached;
+  // On Cloud Functions the project is provided automatically (GCLOUD_PROJECT).
+  // For local development set FIREBASE_PROJECT_ID in .env.
   const projectId =
-    process.env.FIREBASE_PROJECT_ID?.trim() || process.env.GOOGLE_CLOUD_PROJECT?.trim() || '';
+    process.env.FIREBASE_PROJECT_ID?.trim() ||
+    process.env.GCLOUD_PROJECT?.trim() ||
+    process.env.GOOGLE_CLOUD_PROJECT?.trim() ||
+    '';
   if (!projectId) {
     cached = null;
     return cached;
   }
   const app = getApps()[0] ?? initializeApp({ projectId });
-  const databaseId = process.env.FIREBASE_DATABASE_ID?.trim();
+  // Optional named database. (Names starting with FIREBASE_ are reserved on Cloud Functions.)
+  const databaseId = process.env.FIRESTORE_DATABASE_ID?.trim();
   cached = {
     auth: getAuth(app),
     db: databaseId ? getFirestore(app, databaseId) : getFirestore(app),

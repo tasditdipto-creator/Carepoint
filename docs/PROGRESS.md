@@ -1,12 +1,21 @@
 # Carepoint — Progress Log
 
 ## Current phase
-Phase 0 — Clean-up and fixes: **done on branch `phase-0-cleanup`**, waiting for the owner to merge it into `main`.
-Next: Phase 1 (launch features) — start only when the owner says so.
+Phase 0 — done and merged (PR #1).
+Phase 1 — **in progress**, in 6 parts, one pull request each:
+1. Go online: Hosting + Cloud Functions + automatic keyless deploys (1.1) ← **current, branch `phase-1-launch`**
+2. Bangla + English, phone login, accounts, patients & family invites (1.2–1.4)
+3. Fixed prices, long-term booking upgrade, quick-visit booking (1.5–1.7)
+4. Check-in, easier logs, urgent alerts, notifications (1.8–1.11)
+5. Payments (sandbox), verification, reviews & incidents, admin upgrades, PDF reports (1.12–1.16)
+6. Homepage rebuild + SEO pages, AI Care Assistant upgrade, legal pages (1.17–1.19)
 
 ## Decisions
 - Super admin: the owner's Gmail, tasditdipto@gmail.com. Set it as the server setting `SUPER_ADMIN_EMAIL` at deploy time (it is not in the code).
-- Firebase: move to a **new Firebase project owned by the owner** (guide: `docs/FIREBASE_SETUP.md`). Not created yet.
+- Firebase: new project **carepoint-f0e6c** owned by the owner. Google sign-in on; Firestore `(default)` in asia-south1 (Mumbai), production mode; rules published; web app `carepoint-web` registered. Gemini-in-Firebase and Google Analytics turned off (Analytics comes back with cookie consent in 1.17).
+- Public web settings live in `.env.production` (committed; not secret).
+- AI uses **Vertex AI** with the functions' service account (no Gemini API key).
+- Deploys: GitHub Actions + Workload Identity Federation (no keys). See `docs/DEPLOY.md`.
 - Package manager: npm (`bun.lock` removed).
 - Staff roles for now: all four roles can use the admin panel; only `super_admin` manages the team. Finer permissions (e.g. finance read-only) come with Phase 1 payments.
 - Booking: a client's choice of worker waits for staff approval (`pending_approval`) before care starts.
@@ -36,6 +45,14 @@ Next: Phase 1 (launch features) — start only when the owner says so.
 - Main JS bundle is still ~1 MB (mostly the Firebase SDK); Phase 1 can split vendor code further.
 - The server (`server.ts`) needs `FIREBASE_PROJECT_ID` and Google credentials for roles and the AI limit; Phase 1.1 moves server code to Cloud Functions.
 
+## Phase 1 — part 1 (go online)
+- Server code moved to `functions/` (Cloud Functions 2nd gen, Node 22, asia-south1, service account `carepoint-functions`).
+- `server.ts` is now only the local dev server and reuses `functions/src/app.ts`.
+- `firebase.json`: Hosting (SPA + `/api/**` → function `api`), functions, Firestore rules; caching and security headers.
+- `.github/workflows/deploy.yml`: deploys on every merge to `main` once the repo variables exist.
+- `scripts/setup-google-cloud.sh`: one-time setup (services, service accounts, GitHub link, Hosting site).
+- Waiting on: owner upgrades to Blaze → run setup script in Cloud Shell → set repo variables → first deploy.
+
 ## Open questions for the owner
-1. Create the new Firebase project (`docs/FIREBASE_SETUP.md`) and send the web settings.
-2. Phase 1 [ASK] items: hotline/WhatsApp numbers, logo files, price list, SMS provider, SSLCommerz account.
+1. Upgrade Firebase to Blaze (with a budget alert).
+2. Later Phase 1 [ASK] items: hotline/WhatsApp numbers, logo files, price list, SMS provider, SSLCommerz account.

@@ -1,0 +1,83 @@
+name: Deploy
+
+# Puts Carepoint online every time something is merged into main.
+# Deploys: the website (Firebase Hosting), the /api server (Cloud Functions)
+# and the database security rules (firestore.rules).
+#
+# Uses Workload Identity Federation: GitHub proves who it is to Google directly,
+# so there is NO service-account key or password stored anywhere.
+# One-time setup: scripts/setup-google-cloud.sh (see docs/DEPLOY.md).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # lets GitHub prove its identity to Google (no keys)
+
+jobs:
+  deploy:
+    # Skips quietly until the one-time Google Cloud setup has been done.
+    if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'carepoint-f0e6c' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix functions
+
+      - name: Check
+        run: |
+          npm run lint
+          npm --prefix functions run lint
+
+      # Uses the public web settings in .env.production
+      - name: Build website
+        run: npm run build
+
+      - name: Server settings
+        env:
+          SUPER_ADMIN_EMAIL: ${{ vars.SUPER_ADMIN_EMAIL }}
+          AI_DAILY_LIMIT: ${{ vars.AI_DAILY_LIMIT || '10' }}
+          AI_MODEL: ${{ vars.AI_MODEL || 'gemini-4-hydrogen' }}
+          AI_LOCATION: ${{ vars.AI_LOCATION || 'global' }}
+        run: |
+          {
+            echo "SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL}"
+            echo "AI_DAILY_LIMIT=${AI_DAILY_LIMIT}"
+            echo "AI_MODEL=${AI_MODEL}"
+            echo "AI_LOCATION=${AI_LOCATION}"
+          } > "functions/.env.${PROJECT_ID}"
+
+      - name: Sign in to Google Cloud (keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Deploy to Firebase
+        run: >
+          npx firebase deploy
+          --only hosting,functions,firestore:rules
+          --project "${PROJECT_ID}"
+          --non-interactive
+          --force
