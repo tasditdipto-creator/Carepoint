@@ -2,8 +2,8 @@ name: Deploy
 
 # Puts Carepoint online every time something is merged into main.
 #
-# Free (Spark) plan — default: the website (Firebase Hosting) + the database security rules.
-# Blaze plan — set the repo variable USE_BLAZE=true: also deploys the /api server
+# Free (Spark) plan — now: the website (Firebase Hosting) + the database security rules.
+# Blaze plan — later: set USE_BLAZE to 'true' below to also deploy the /api server
 # (Cloud Functions: AI Care Assistant) using firebase.blaze.json.
 #
 # Uses Workload Identity Federation: GitHub proves who it is to Google directly,
@@ -25,13 +25,17 @@ permissions:
 
 jobs:
   deploy:
-    # Skips quietly until the one-time Google Cloud setup has been done.
-    if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'carepoint-f0e6c' }}
-      USE_BLAZE: ${{ vars.USE_BLAZE || 'false' }}
+      PROJECT_ID: carepoint-f0e6c
+      # Switch to 'true' after upgrading Firebase to Blaze and running
+      # scripts/setup-google-cloud.sh with WITH_SERVER=1.
+      USE_BLAZE: 'false'
+      # Created by scripts/setup-google-cloud.sh. These are names, not secrets:
+      # only this repo's main branch is allowed to use them (Workload Identity Federation).
+      GCP_WORKLOAD_IDENTITY_PROVIDER: projects/1052171069600/locations/global/workloadIdentityPools/github/providers/carepoint-repo
+      GCP_DEPLOY_SERVICE_ACCOUNT: github-deployer@carepoint-f0e6c.iam.gserviceaccount.com
     steps:
       - uses: actions/checkout@v4
 
@@ -71,8 +75,8 @@ jobs:
       - name: Sign in to Google Cloud (keyless)
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Deploy to Firebase
         run: |
