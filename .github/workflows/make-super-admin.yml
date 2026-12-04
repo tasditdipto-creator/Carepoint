@@ -1,0 +1,44 @@
+name: Make super admin
+
+# One-time (or emergency) tool: makes a Google account super admin.
+# GitHub → Actions → "Make super admin" → Run workflow → type the email → Run.
+# Only people with write access to this repo can run it. The person becomes
+# super admin the next time they open Carepoint signed in with that account.
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: Google email to make super admin
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # keyless sign-in to Google (Workload Identity Federation)
+
+jobs:
+  invite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PROJECT_ID: carepoint-f0e6c
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Sign in to Google Cloud (keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1052171069600/locations/global/workloadIdentityPools/github/providers/carepoint-repo
+          service_account: github-deployer@carepoint-f0e6c.iam.gserviceaccount.com
+
+      # The email is read from the workflow input inside the script (not printed in logs).
+      - name: Create super admin invite
+        run: node scripts/make-super-admin.mjs

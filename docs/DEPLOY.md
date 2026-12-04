@@ -27,9 +27,9 @@ which Google only offers on the Blaze plan.
    `curl -sSL https://raw.githubusercontent.com/tasditdipto-creator/Carepoint/main/scripts/setup-google-cloud.sh | bash`
 2. Put the printed values in `.github/workflows/deploy.yml` (`GCP_WORKLOAD_IDENTITY_PROVIDER`,
    `GCP_DEPLOY_SERVICE_ACCOUNT`, `PROJECT_ID`). They are names, not secrets.
-3. Make the owner super admin: in the Firebase console → Firestore → Data, create the document
-   `staffInvites/<owner's gmail in lowercase>` with fields `email` (same email), `role` = `super_admin`,
-   `invitedBy` = `console`… then sign in to the site with that Google account. (Claude did this once.)
+3. Make the owner super admin: GitHub → **Actions** → **Make super admin** → **Run workflow** →
+   type the Google email → **Run workflow**. Then open the site signed in with that account
+   (refresh the page). The same tool restores access if the super admin is ever locked out.
 
 ## What runs where
 | Part | Where | Who can change it |
