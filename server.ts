@@ -1,9 +1,11 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { checkAiAccess, registerStaffRoutes } from './server/admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +39,8 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
 
+  registerStaffRoutes(app);
+
   app.post('/api/ai-doctor-advice', async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as DoctorAdviceRequest;
     const parentAge = sanitizeText(body.parentAge, 50) || 'Aging parent (65+ years)';
@@ -60,15 +64,11 @@ async function startServer() {
       return;
     }
 
+    // Signed-in users with an active care case (or staff) only, within the daily limit.
+    if (!(await checkAiAccess(req, res))) return;
+
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
+      const ai = new GoogleGenAI({ apiKey });
 
       const promptParts = [
         `Parent Profile / Age: ${parentAge}`,
@@ -192,7 +192,7 @@ async function startServer() {
   if (isProduction) {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
@@ -203,7 +203,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
 
-    app.use('*', async (req, res, next) => {
+    app.use('*', async (req: Request, res: Response, next: (err?: unknown) => void) => {
       if (req.originalUrl.startsWith('/api/')) {
         next();
         return;

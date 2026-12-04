@@ -289,6 +289,7 @@ export async function createCareRequest(params: {
       budgetBdt: clampNum(params.budgetBdt, 300, 50000),
       preferredWorkerId: clampStr(params.preferredWorkerId, 128),
       assignedWorkerId: '',
+      patientName: '',
       status: 'open' as RequestStatus,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -298,6 +299,7 @@ export async function createCareRequest(params: {
       contactPhone: clampStr(params.contactPhone, 30),
       streetAddress: clampStr(params.streetAddress, 240),
       familyEmails: sanitizeEmails(params.familyEmails),
+      doctorContact: '',
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -445,6 +447,64 @@ export async function checkWorkerAppliedToRequest(
   }
 }
 
+/**
+ * Client chooses a verified worker for their request. Care does NOT start yet:
+ * the request waits for a Carepoint care manager to approve it (status 'pending_approval').
+ */
+export async function chooseWorkerForRequest(params: {
+  request: CareRequest;
+  workerUid: string;
+  patientName: string;
+  doctorContact: string;
+  applicationId?: string;
+}): Promise<void> {
+  const path = `careRequests/${params.request.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'careRequests', params.request.id), {
+      assignedWorkerId: params.workerUid,
+      patientName: clampStr(params.patientName || `${params.request.clientFirstName}'s Family Member`, 100),
+      status: 'pending_approval' as RequestStatus,
+      updatedAt: serverTimestamp(),
+    });
+    if (params.applicationId) {
+      batch.update(
+        doc(db, 'careRequests', params.request.id, 'applications', params.applicationId),
+        { status: 'accepted' }
+      );
+    }
+    batch.update(doc(db, 'careRequests', params.request.id, 'private', 'contact'), {
+      doctorContact: clampStr(params.doctorContact, 140),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/** Staff: send a request back to 'open' so the client (or staff) can choose another worker. */
+export async function sendBackRequest(request: CareRequest): Promise<void> {
+  const path = `careRequests/${request.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'careRequests', request.id), {
+      assignedWorkerId: '',
+      status: 'open' as RequestStatus,
+      updatedAt: serverTimestamp(),
+    });
+    if (request.assignedWorkerId) {
+      const appRef = doc(db, 'careRequests', request.id, 'applications', request.assignedWorkerId);
+      const appSnap = await getDoc(appRef);
+      if (appSnap.exists()) batch.update(appRef, { status: 'submitted' });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/** Staff only: approve/assign a worker and start the care case. */
 export async function assignWorkerAndLaunchCase(params: {
   request: CareRequest;
   worker: WorkerProfile;
@@ -457,10 +517,17 @@ export async function assignWorkerAndLaunchCase(params: {
   try {
     const privateContact = await getCareRequestPrivateContact(params.request.id);
     const familyEmails = sanitizeEmails(privateContact?.familyEmails ?? []);
+    const patientName = clampStr(
+      params.patientName ||
+        params.request.patientName ||
+        `${params.request.clientFirstName}'s Family Member`,
+      100
+    );
     const batch = writeBatch(db);
 
     batch.update(doc(db, 'careRequests', params.request.id), {
       assignedWorkerId: params.worker.uid,
+      patientName,
       status: 'assigned' as RequestStatus,
       updatedAt: serverTimestamp(),
     });
@@ -476,7 +543,7 @@ export async function assignWorkerAndLaunchCase(params: {
       requestId: params.request.id,
       clientUid: params.request.clientUid,
       clientName: clampStr(params.request.clientFirstName, 100),
-      patientName: clampStr(params.patientName || `${params.request.clientFirstName}'s Family Member`, 100),
+      patientName,
       patientAgeLabel: clampStr(params.request.patientAgeLabel, 40),
       patientCategory: params.request.patientCategory,
       cityArea: clampStr(params.request.cityArea, 100),
@@ -495,7 +562,7 @@ export async function assignWorkerAndLaunchCase(params: {
       clientUid: params.request.clientUid,
       emergencyPhone: clampStr(privateContact?.contactPhone || '+8801700000000', 30),
       streetAddress: clampStr(privateContact?.streetAddress || params.request.cityArea, 240),
-      doctorContact: clampStr(params.doctorContact || '', 140),
+      doctorContact: clampStr(params.doctorContact || privateContact?.doctorContact || '', 140),
       updatedAt: serverTimestamp(),
     });
 
@@ -511,6 +578,7 @@ export async function cancelCareRequest(requestId: string): Promise<void> {
   try {
     await updateDoc(doc(db, 'careRequests', requestId), {
       status: 'cancelled',
+      assignedWorkerId: '',
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -686,7 +754,7 @@ export async function createHourlyLog(params: {
       caseId: params.careCase.id,
       clientUid: params.careCase.clientUid,
       assignedWorkerId: params.careCase.assignedWorkerId,
-      familyEmails: sanitizeEmails(params.careCase.familyEmails),
+      familyEmails: params.careCase.familyEmails,
       workerUid: params.workerUid,
       workerName: clampStr(params.workerName, 100),
       logDate: clampStr(params.logDate, 10),
@@ -727,7 +795,7 @@ export async function createDailyReport(params: {
       caseId: params.careCase.id,
       clientUid: params.careCase.clientUid,
       assignedWorkerId: params.careCase.assignedWorkerId,
-      familyEmails: sanitizeEmails(params.careCase.familyEmails),
+      familyEmails: params.careCase.familyEmails,
       workerUid: params.workerUid,
       workerName: clampStr(params.workerName, 100),
       reportDate: clampStr(params.reportDate, 10),

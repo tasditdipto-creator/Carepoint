@@ -1,15 +1,24 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import { motion } from 'motion/react';
-import { auth, db, googleProvider } from './firebase';
-import { BOOTSTRAPPED_ADMIN_EMAIL, PanelId } from './types/care';
-import { ensureUserAccount } from './services/careService';
+import { AlertTriangle, X } from 'lucide-react';
+import { auth, DATA_ERROR_EVENT, firebaseConfigured, googleProvider, reportDataError } from './firebase';
+import { PanelId, StaffRole } from './types/care';
+import { ensureUserAccount, subscribeMyWorkerProfile } from './services/careService';
+import { resolveStaffRole } from './services/roles';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GeneralPanel } from './components/GeneralPanel';
-import { FamilyPanel } from './components/FamilyPanel';
-import { WorkerPanel } from './components/WorkerPanel';
-import { AdminPanel } from './components/AdminPanel';
+
+// Portal panels load only when opened, so the home page downloads less on mobile data.
+const FamilyPanel = lazy(() =>
+  import('./components/FamilyPanel').then((m) => ({ default: m.FamilyPanel }))
+);
+const WorkerPanel = lazy(() =>
+  import('./components/WorkerPanel').then((m) => ({ default: m.WorkerPanel }))
+);
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
 
 type LandingSectionId = 'home' | 'services' | 'about' | 'media';
 
@@ -20,53 +29,96 @@ const LANDING_NAV_ITEMS: { id: LandingSectionId; label: string }[] = [
   { id: 'media', label: 'Media' },
 ];
 
-const PORTAL_NAV_ITEMS: { id: PanelId; label: string }[] = [
-  { id: 'general', label: 'Home' },
-  { id: 'family', label: 'Family Monitor' },
-  { id: 'worker', label: 'Worker Portal' },
-  { id: 'admin', label: 'Super Admin' },
-];
 
 function CarepointApp() {
   const [activePanel, setActivePanel] = useState<PanelId>('general');
   const [activeLandingMenu, setActiveLandingMenu] = useState<LandingSectionId>('home');
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
+  const [hasWorkerProfile, setHasWorkerProfile] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [dataError, setDataError] = useState('');
+
+  /** Any Carepoint staff role can open the admin panel. */
+  const isAdmin = staffRole !== null;
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
-      if (firebaseUser) {
-        await ensureUserAccount(
-          firebaseUser.uid,
-          firebaseUser.displayName || 'Member',
-          firebaseUser.email || ''
-        );
-        const isOwnerAdmin =
-          Boolean(firebaseUser.emailVerified) &&
-          firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL;
-        if (isOwnerAdmin) {
-          setIsAdmin(true);
-        } else {
+      setStaffRole(null);
+      try {
+        if (firebaseUser) {
           try {
-            const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
-            setIsAdmin(adminSnap.exists());
-          } catch {
-            setIsAdmin(false);
+            await ensureUserAccount(
+              firebaseUser.uid,
+              firebaseUser.displayName || 'Member',
+              firebaseUser.email || ''
+            );
+          } catch (err) {
+            // Not fatal: the person can still use the site.
+            reportDataError(err);
           }
+          setStaffRole(await resolveStaffRole(firebaseUser));
         }
-      } else {
-        setIsAdmin(false);
+      } catch (err) {
+        reportDataError(err);
+      } finally {
+        // Always finish loading, even if something above failed.
+        setAuthReady(true);
       }
-      setAuthReady(true);
     });
     return () => unsub();
   }, []);
 
+  // Know whether the signed-in person has a nurse/caregiver profile (for the menu label).
+  useEffect(() => {
+    if (!user) {
+      setHasWorkerProfile(false);
+      return;
+    }
+    return subscribeMyWorkerProfile(user.uid, (profile) => setHasWorkerProfile(Boolean(profile)));
+  }, [user]);
+
+  // Friendly error banner for problems loading or saving data.
+  useEffect(() => {
+    const onDataError = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail) setDataError(detail);
+    };
+    const onUnhandled = (e: PromiseRejectionEvent) => {
+      reportDataError(e.reason);
+    };
+    window.addEventListener(DATA_ERROR_EVENT, onDataError);
+    window.addEventListener('unhandledrejection', onUnhandled);
+    return () => {
+      window.removeEventListener(DATA_ERROR_EVENT, onDataError);
+      window.removeEventListener('unhandledrejection', onUnhandled);
+    };
+  }, []);
+
+  // Portal menu: staff see Super Admin; workers see Worker Portal; others see "Join as Caregiver".
+  const portalNavItems = useMemo(() => {
+    const items: { id: PanelId; label: string }[] = [
+      { id: 'general', label: 'Home' },
+      { id: 'family', label: 'Family Monitor' },
+      { id: 'worker', label: hasWorkerProfile ? 'Worker Portal' : 'Join as Nurse / Caregiver' },
+    ];
+    if (isAdmin) items.push({ id: 'admin', label: 'Super Admin' });
+    return items;
+  }, [hasWorkerProfile, isAdmin]);
+
+  // If someone loses staff access while on the admin panel, send them home.
+  useEffect(() => {
+    if (authReady && activePanel === 'admin' && !isAdmin) setActivePanel('general');
+  }, [authReady, activePanel, isAdmin]);
+
   const handleSignIn = async () => {
     setAuthError('');
+    if (!firebaseConfigured) {
+      setAuthError('Sign-in is not available yet: Carepoint is not connected to Firebase.');
+      return;
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -146,7 +198,7 @@ function CarepointApp() {
               aria-label="Portal Navigation"
               className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600"
             >
-              {PORTAL_NAV_ITEMS.map((item) => {
+              {portalNavItems.map((item) => {
                 const active = activePanel === item.id;
                 return (
                   <button
@@ -219,7 +271,7 @@ function CarepointApp() {
             aria-label="Mobile Portal Navigation"
             className="md:hidden border-t border-[#E6EEFA] px-4 py-2 flex items-center gap-4 overflow-x-auto text-xs font-medium"
           >
-            {PORTAL_NAV_ITEMS.map((item) => {
+            {portalNavItems.map((item) => {
               const active = activePanel === item.id;
               return (
                 <button
@@ -240,10 +292,36 @@ function CarepointApp() {
         )}
       </header>
 
+      {!firebaseConfigured && (
+        <div className="max-w-[1320px] mx-auto px-6 pt-4 w-full">
+          <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+            Carepoint is not connected to its database yet (Firebase settings are missing). Public
+            pages work, but sign-in, bookings and reports are turned off. See docs/FIREBASE_SETUP.md.
+          </div>
+        </div>
+      )}
+
       {authError && (
         <div className="max-w-[1320px] mx-auto px-6 pt-4 w-full">
           <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800">
             {authError}
+          </div>
+        </div>
+      )}
+
+      {dataError && (
+        <div className="max-w-[1320px] mx-auto px-6 pt-4 w-full" role="alert">
+          <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="flex-1">{dataError}</span>
+            <button
+              type="button"
+              onClick={() => setDataError('')}
+              aria-label="Dismiss message"
+              className="shrink-0 text-red-700 hover:text-red-900"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
@@ -262,13 +340,22 @@ function CarepointApp() {
               onSwitchPanel={(panel) => setActivePanel(panel)}
             />
           )}
-          {activePanel === 'family' && (
-            <FamilyPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />
-          )}
-          {activePanel === 'worker' && <WorkerPanel user={user} onSignIn={handleSignIn} />}
-          {activePanel === 'admin' && (
-            <AdminPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />
-          )}
+          <Suspense
+            fallback={<div className="py-24 text-center text-sm text-slate-500">Loading…</div>}
+          >
+            {activePanel === 'family' && (
+              <FamilyPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />
+            )}
+            {activePanel === 'worker' && <WorkerPanel user={user} onSignIn={handleSignIn} />}
+            {activePanel === 'admin' && (
+              <AdminPanel
+                user={user}
+                isAdmin={isAdmin}
+                staffRole={staffRole}
+                onSignIn={handleSignIn}
+              />
+            )}
+          </Suspense>
         </motion.div>
       </main>
 
@@ -295,7 +382,7 @@ function CarepointApp() {
               <span aria-hidden="true" className="text-white/25">
                 |
               </span>
-              {PORTAL_NAV_ITEMS.filter((p) => p.id !== 'general').map((item) => (
+              {portalNavItems.filter((p) => p.id !== 'general').map((item) => (
                 <button
                   key={item.id}
                   type="button"

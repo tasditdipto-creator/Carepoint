@@ -35,10 +35,11 @@ import {
   WorkerProfile,
   WorkerType,
   CareRequest,
+  REQUEST_STATUS_LABELS,
 } from '../types/care';
 import {
-  assignWorkerAndLaunchCase,
   cancelCareRequest,
+  chooseWorkerForRequest,
   createCareRequest,
   subscribeMyCareRequests,
   subscribeRequestApplicationsForClient,
@@ -338,11 +339,11 @@ const HOME_FAQS = [
   },
   {
     q: 'How does worker selection from client choices work?',
-    a: 'After you post your support needs, zone, shift schedule, and daily BDT budget, verified nurses and caregivers in that area review the non-PII requirement summary and submit applications. You or the agency owner can approve the best fit.',
+    a: 'After you post your support needs, zone, shift schedule, and daily BDT budget, verified nurses and caregivers in that area review the non-PII requirement summary and submit applications. You choose the one you prefer (or ask Carepoint to choose), and Carepoint\'s care team confirms before the care starts.',
   },
   {
     q: 'Are our home address and phone number visible to everyone?',
-    a: 'No. Street addresses, phone numbers, and NID references are stored in isolated private subcollections accessible only to you, the agency Super Admin, and the nurse or caregiver assigned to your active case.',
+    a: 'No. Street addresses, phone numbers, and NID references are stored separately and are visible only to you, Carepoint\'s care team, and the nurse or caregiver assigned to your active case. Family members you invite can follow care updates but cannot see your address or phone number.',
   },
 ];
 
@@ -450,7 +451,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
   useEffect(() => {
     if (!user || myRequests.length === 0) return;
     const unsubs = myRequests
-      .filter((r) => r.status === 'open')
+      .filter((r) => r.status === 'open' || r.status === 'pending_approval')
       .map((req) =>
         subscribeRequestApplicationsForClient(req.id, user.uid, (apps) => {
           setApplicationsByReq((prev) => ({ ...prev, [req.id]: apps }));
@@ -600,23 +601,24 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
     }
   };
 
+  // The client chooses a worker; Carepoint's care team then approves and starts the care.
   const handleAcceptApplication = async (req: CareRequest, app: WorkerApplication) => {
     const matchedWorker = workers.find((w) => w.uid === app.workerUid);
     if (!matchedWorker) {
-      setActionNotice('Worker profile is currently unavailable for assignment. Agency admin can assign directly.');
+      setActionNotice('This worker is not available right now. Please choose another, or Carepoint can assign one for you.');
       return;
     }
     const pName = patientNameMap[req.id]?.trim() || `${req.clientFirstName}'s Family Member`;
     const dContact = doctorContactMap[req.id]?.trim() || '';
-    await assignWorkerAndLaunchCase({
+    await chooseWorkerForRequest({
       request: req,
-      worker: matchedWorker,
+      workerUid: matchedWorker.uid,
       patientName: pName,
       doctorContact: dContact,
       applicationId: app.id,
     });
     setActionNotice(
-      `Care case activated with ${matchedWorker.fullName}. Open the Family Monitor panel to track hourly updates.`
+      `You chose ${matchedWorker.fullName}. Carepoint's care team will confirm and start the care. Once it starts, you'll see live updates in the Family Monitor.`
     );
   };
 
@@ -2485,7 +2487,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                   className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] rounded-xl transition-colors"
                 >
                   <ClipboardCheck className="w-4 h-4" />
-                  View Active Family Report
+                  Open Family Monitor
                 </button>
               )}
             </div>
@@ -2532,11 +2534,9 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                           <span className="text-xs font-semibold text-[#0B1F52] px-2.5 py-1 bg-[#EBF2FF] border border-[#C9DAFB] rounded-lg">
                             {req.status === 'open'
                               ? 'Open for Workers'
-                              : req.status === 'assigned'
-                              ? 'Assigned & Active'
-                              : 'Cancelled'}
+                              : REQUEST_STATUS_LABELS[req.status]}
                           </span>
-                          {req.status === 'open' && (
+                          {(req.status === 'open' || req.status === 'pending_approval') && (
                             <button
                               type="button"
                               onClick={() => cancelCareRequest(req.id)}
@@ -2547,6 +2547,23 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                           )}
                         </div>
                       </div>
+
+                      {req.status === 'pending_approval' && (
+                        <div className="pt-4 border-t border-[#E6EEFA] text-xs text-slate-700 space-y-1">
+                          <p>
+                            You chose{' '}
+                            <span className="font-semibold text-[#0B1F52]">
+                              {apps.find((a) => a.workerUid === req.assignedWorkerId)?.workerName ||
+                                'a verified worker'}
+                            </span>{' '}
+                            for {req.patientName || 'your family member'}.
+                          </p>
+                          <p className="text-slate-500">
+                            Carepoint's care team will call you to confirm, then the care starts and
+                            live updates appear in the Family Monitor.
+                          </p>
+                        </div>
+                      )}
 
                       {req.status === 'open' && (
                         <div className="pt-4 border-t border-[#E6EEFA]">
@@ -2613,7 +2630,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] rounded-xl transition-colors whitespace-nowrap shrink-0"
                                   >
                                     <UserCheck className="w-3.5 h-3.5" />
-                                    Approve &amp; Start Care
+                                    Choose This Worker
                                   </button>
                                 </div>
                               ))}

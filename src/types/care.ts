@@ -6,12 +6,42 @@ export type WorkerType = 'nurse' | 'caregiver';
 export type VerificationStatus = 'pending' | 'verified' | 'suspended';
 export type PatientCategory = 'elder_parent' | 'child_infant' | 'post_surgery' | 'special_needs';
 export type ShiftType = '8h_day' | '12h_day' | '12h_night' | '24h_live_in';
-export type RequestStatus = 'open' | 'assigned' | 'cancelled';
+export type RequestStatus = 'open' | 'pending_approval' | 'assigned' | 'cancelled';
 export type CaseStatus = 'active' | 'paused' | 'completed';
 export type ConditionFlag = 'normal' | 'attention' | 'urgent';
 export type OverallCondition = 'stable' | 'improving' | 'needs_review' | 'critical';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'olaondj@gmail.com';
+/**
+ * Carepoint staff roles. They are stored as a Firebase Auth custom claim (`role`)
+ * and can only be set by the server (see server.ts → /api/auth/bootstrap and /api/staff/role).
+ * The first super admin comes from the server setting SUPER_ADMIN_EMAIL — never from code.
+ */
+export type StaffRole = 'super_admin' | 'care_manager' | 'nurse_supervisor' | 'finance';
+
+export const STAFF_ROLES: StaffRole[] = ['super_admin', 'care_manager', 'nurse_supervisor', 'finance'];
+
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  super_admin: 'Super Admin',
+  care_manager: 'Care Manager',
+  nurse_supervisor: 'Nurse Supervisor',
+  finance: 'Finance',
+};
+
+export interface StaffMember {
+  id: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  role: StaffRole;
+  updatedAt: Timestamp;
+}
+
+export const REQUEST_STATUS_LABELS: Record<RequestStatus, string> = {
+  open: 'Open',
+  pending_approval: 'Waiting for Carepoint approval',
+  assigned: 'Care started',
+  cancelled: 'Cancelled',
+};
 
 export const BANGLADESH_AREAS = [
   'Gulshan, Dhaka',
@@ -96,7 +126,10 @@ export interface CareRequest {
   shiftType: ShiftType;
   budgetBdt: number;
   preferredWorkerId: string;
+  /** Worker chosen by the client (pending_approval) or assigned by staff (assigned). */
   assignedWorkerId: string;
+  /** Patient's name, entered by the client when choosing a worker. Empty until then. */
+  patientName: string;
   status: RequestStatus;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -107,6 +140,8 @@ export interface CareRequestPrivateContact {
   contactPhone: string;
   streetAddress: string;
   familyEmails: string[];
+  /** Attending doctor name & phone (optional), entered when choosing a worker. */
+  doctorContact: string;
   updatedAt: Timestamp;
 }
 

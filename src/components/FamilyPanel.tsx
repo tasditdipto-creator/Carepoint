@@ -152,7 +152,15 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     const viewer = { uid: user.uid, email: user.email || '', isAdmin };
     const unsubLogs = subscribeCaseHourlyLogs(activeCase, viewer, setHourlyLogs);
     const unsubReports = subscribeCaseDailyReports(activeCase, viewer, setDailyReports);
-    getCareCasePrivateDetails(activeCase.id).then(setPrivateDetails);
+    // Address, emergency phone and doctor contact are visible only to the family member who
+    // booked the care and to Carepoint staff — not to invited viewers.
+    if (activeCase.clientUid === user.uid || isAdmin) {
+      getCareCasePrivateDetails(activeCase.id)
+        .then(setPrivateDetails)
+        .catch(() => setPrivateDetails(null));
+    } else {
+      setPrivateDetails(null);
+    }
 
     return () => {
       unsubLogs();
@@ -177,11 +185,13 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
       return;
     }
 
+    if (!user) return;
     setAiLoading(true);
     try {
+      const idToken = await user.getIdToken();
       const response = await fetch('/api/ai-doctor-advice', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
         body: JSON.stringify({
           parentAge: aiParentAge,
           condition: aiCondition,
