@@ -12,7 +12,7 @@ import {
   writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, handleListenError, OperationType } from '../firebase';
 import {
   CareCase,
   CareCasePrivateDetails,
@@ -102,7 +102,7 @@ export function subscribeVerifiedWorkers(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -118,7 +118,7 @@ export function subscribeAllWorkersAdmin(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -136,7 +136,7 @@ export function subscribeMyWorkerProfile(
         onData({ id: snap.id, ...(snap.data() as Omit<WorkerProfile, 'id'>) });
       }
     },
-    (err) => handleFirestoreError(err, OperationType.GET, path)
+    (err) => handleListenError(err, OperationType.GET, path)
   );
 }
 
@@ -156,7 +156,7 @@ export async function upsertWorkerProfile(params: {
   workerType: WorkerType;
   specialty: string;
   experienceYears: number;
-  bmdcOrCertNo: string;
+  licenseOrCertNo: string;
   serviceAreas: string[];
   shiftTypes: ShiftType[];
   dailyRateBdt: number;
@@ -184,7 +184,7 @@ export async function upsertWorkerProfile(params: {
         workerType: params.workerType,
         specialty: clampStr(params.specialty, 120),
         experienceYears: clampNum(params.experienceYears, 0, 60),
-        bmdcOrCertNo: clampStr(params.bmdcOrCertNo, 60),
+        licenseOrCertNo: clampStr(params.licenseOrCertNo, 60),
         serviceAreas: areas.length > 0 ? areas : ['Gulshan, Dhaka'],
         shiftTypes: shifts.length > 0 ? shifts : ['12h_day'],
         dailyRateBdt: clampNum(params.dailyRateBdt, 300, 50000),
@@ -209,7 +209,7 @@ export async function upsertWorkerProfile(params: {
         workerType: params.workerType,
         specialty: clampStr(params.specialty, 120),
         experienceYears: clampNum(params.experienceYears, 0, 60),
-        bmdcOrCertNo: clampStr(params.bmdcOrCertNo, 60),
+        licenseOrCertNo: clampStr(params.licenseOrCertNo, 60),
         serviceAreas: areas.length > 0 ? areas : ['Gulshan, Dhaka'],
         shiftTypes: shifts.length > 0 ? shifts : ['12h_day'],
         dailyRateBdt: clampNum(params.dailyRateBdt, 300, 50000),
@@ -289,6 +289,7 @@ export async function createCareRequest(params: {
       budgetBdt: clampNum(params.budgetBdt, 300, 50000),
       preferredWorkerId: clampStr(params.preferredWorkerId, 128),
       assignedWorkerId: '',
+      patientName: '',
       status: 'open' as RequestStatus,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -298,6 +299,7 @@ export async function createCareRequest(params: {
       contactPhone: clampStr(params.contactPhone, 30),
       streetAddress: clampStr(params.streetAddress, 240),
       familyEmails: sanitizeEmails(params.familyEmails),
+      doctorContact: '',
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -320,7 +322,7 @@ export function subscribeOpenCareRequests(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -338,7 +340,7 @@ export function subscribeMyCareRequests(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -354,7 +356,7 @@ export function subscribeAllCareRequestsAdmin(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -410,7 +412,7 @@ export function subscribeRequestApplicationsForClient(
       }));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -428,7 +430,7 @@ export function subscribeRequestApplicationsAdmin(
       }));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -445,6 +447,64 @@ export async function checkWorkerAppliedToRequest(
   }
 }
 
+/**
+ * Client chooses a verified worker for their request. Care does NOT start yet:
+ * the request waits for a Carepoint care manager to approve it (status 'pending_approval').
+ */
+export async function chooseWorkerForRequest(params: {
+  request: CareRequest;
+  workerUid: string;
+  patientName: string;
+  doctorContact: string;
+  applicationId?: string;
+}): Promise<void> {
+  const path = `careRequests/${params.request.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'careRequests', params.request.id), {
+      assignedWorkerId: params.workerUid,
+      patientName: clampStr(params.patientName || `${params.request.clientFirstName}'s Family Member`, 100),
+      status: 'pending_approval' as RequestStatus,
+      updatedAt: serverTimestamp(),
+    });
+    if (params.applicationId) {
+      batch.update(
+        doc(db, 'careRequests', params.request.id, 'applications', params.applicationId),
+        { status: 'accepted' }
+      );
+    }
+    batch.update(doc(db, 'careRequests', params.request.id, 'private', 'contact'), {
+      doctorContact: clampStr(params.doctorContact, 140),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/** Staff: send a request back to 'open' so the client (or staff) can choose another worker. */
+export async function sendBackRequest(request: CareRequest): Promise<void> {
+  const path = `careRequests/${request.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'careRequests', request.id), {
+      assignedWorkerId: '',
+      status: 'open' as RequestStatus,
+      updatedAt: serverTimestamp(),
+    });
+    if (request.assignedWorkerId) {
+      const appRef = doc(db, 'careRequests', request.id, 'applications', request.assignedWorkerId);
+      const appSnap = await getDoc(appRef);
+      if (appSnap.exists()) batch.update(appRef, { status: 'submitted' });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/** Staff only: approve/assign a worker and start the care case. */
 export async function assignWorkerAndLaunchCase(params: {
   request: CareRequest;
   worker: WorkerProfile;
@@ -457,10 +517,17 @@ export async function assignWorkerAndLaunchCase(params: {
   try {
     const privateContact = await getCareRequestPrivateContact(params.request.id);
     const familyEmails = sanitizeEmails(privateContact?.familyEmails ?? []);
+    const patientName = clampStr(
+      params.patientName ||
+        params.request.patientName ||
+        `${params.request.clientFirstName}'s Family Member`,
+      100
+    );
     const batch = writeBatch(db);
 
     batch.update(doc(db, 'careRequests', params.request.id), {
       assignedWorkerId: params.worker.uid,
+      patientName,
       status: 'assigned' as RequestStatus,
       updatedAt: serverTimestamp(),
     });
@@ -476,7 +543,7 @@ export async function assignWorkerAndLaunchCase(params: {
       requestId: params.request.id,
       clientUid: params.request.clientUid,
       clientName: clampStr(params.request.clientFirstName, 100),
-      patientName: clampStr(params.patientName || `${params.request.clientFirstName}'s Family Member`, 100),
+      patientName,
       patientAgeLabel: clampStr(params.request.patientAgeLabel, 40),
       patientCategory: params.request.patientCategory,
       cityArea: clampStr(params.request.cityArea, 100),
@@ -495,7 +562,7 @@ export async function assignWorkerAndLaunchCase(params: {
       clientUid: params.request.clientUid,
       emergencyPhone: clampStr(privateContact?.contactPhone || '+8801700000000', 30),
       streetAddress: clampStr(privateContact?.streetAddress || params.request.cityArea, 240),
-      doctorContact: clampStr(params.doctorContact || '', 140),
+      doctorContact: clampStr(params.doctorContact || privateContact?.doctorContact || '', 140),
       updatedAt: serverTimestamp(),
     });
 
@@ -511,6 +578,7 @@ export async function cancelCareRequest(requestId: string): Promise<void> {
   try {
     await updateDoc(doc(db, 'careRequests', requestId), {
       status: 'cancelled',
+      assignedWorkerId: '',
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -546,7 +614,7 @@ export function subscribeFamilyCareCases(
       );
       emitMerged();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 
   let unsub2: Unsubscribe = () => {};
@@ -561,7 +629,7 @@ export function subscribeFamilyCareCases(
         );
         emitMerged();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      (err) => handleListenError(err, OperationType.LIST, path)
     );
   }
 
@@ -585,7 +653,7 @@ export function subscribeWorkerCareCases(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -601,7 +669,7 @@ export function subscribeAllCareCasesAdmin(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -686,7 +754,7 @@ export async function createHourlyLog(params: {
       caseId: params.careCase.id,
       clientUid: params.careCase.clientUid,
       assignedWorkerId: params.careCase.assignedWorkerId,
-      familyEmails: sanitizeEmails(params.careCase.familyEmails),
+      familyEmails: params.careCase.familyEmails,
       workerUid: params.workerUid,
       workerName: clampStr(params.workerName, 100),
       logDate: clampStr(params.logDate, 10),
@@ -727,7 +795,7 @@ export async function createDailyReport(params: {
       caseId: params.careCase.id,
       clientUid: params.careCase.clientUid,
       assignedWorkerId: params.careCase.assignedWorkerId,
-      familyEmails: sanitizeEmails(params.careCase.familyEmails),
+      familyEmails: params.careCase.familyEmails,
       workerUid: params.workerUid,
       workerName: clampStr(params.workerName, 100),
       reportDate: clampStr(params.reportDate, 10),
@@ -775,7 +843,7 @@ export function subscribeCaseHourlyLogs(
         });
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -810,6 +878,6 @@ export function subscribeCaseDailyReports(
         });
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }

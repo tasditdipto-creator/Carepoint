@@ -1,0 +1,359 @@
+/**
+ * Carepoint Firestore security-rules tests.
+ * Run: npm run test:rules   (starts the Firestore emulator, then runs these tests)
+ *
+ * Covers the original 12 "dirty dozen" attacks from security_spec.md plus the
+ * Phase 0 changes (staff roles, approval step, privacy fixes).
+ */
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore';
+
+let env: RulesTestEnvironment;
+
+const VERIFIED = (email: string) => ({ email, email_verified: true });
+
+// People in the tests
+const CLIENT = 'client_1';
+const CLIENT_EMAIL = 'client1@example.com';
+const FAMILY_EMAIL = 'sister@example.com';
+const WORKER = 'worker_1'; // verified
+const WORKER_B = 'worker_2'; // verified
+const PENDING_WORKER = 'worker_pending';
+const STRANGER = 'stranger_1';
+const SUPER = 'owner_1';
+const MANAGER = 'manager_1';
+
+function db(uid: string | null, token: Record<string, unknown> = {}): Firestore {
+  if (!uid) return env.unauthenticatedContext().firestore() as unknown as Firestore;
+  return env.authenticatedContext(uid, token).firestore() as unknown as Firestore;
+}
+const clientDb = () => db(CLIENT, VERIFIED(CLIENT_EMAIL));
+const familyDb = () => db('family_1', VERIFIED(FAMILY_EMAIL));
+const workerDb = (uid = WORKER) => db(uid, VERIFIED(`${uid}@example.com`));
+const strangerDb = () => db(STRANGER, VERIFIED('stranger@example.com'));
+const superDb = () => db(SUPER, { ...VERIFIED('owner@example.com'), role: 'super_admin' });
+const managerDb = () => db(MANAGER, { ...VERIFIED('manager@example.com'), role: 'care_manager' });
+
+const now = () => Timestamp.now();
+
+function workerProfile(uid: string, status: 'pending' | 'verified' | 'suspended') {
+  return {
+    uid,
+    fullName: 'Rahima Akter',
+    workerType: 'nurse',
+    specialty: 'Post-surgery care',
+    experienceYears: 5,
+    licenseOrCertNo: 'BNMC-12345',
+    serviceAreas: ['Gulshan, Dhaka'],
+    shiftTypes: ['12h_day'],
+    dailyRateBdt: 2000,
+    languages: 'Bangla, English',
+    bio: 'Experienced registered nurse for home care.',
+    verificationStatus: status,
+    availableForWork: true,
+  };
+}
+
+function careRequest(overrides: Record<string, unknown> = {}) {
+  return {
+    clientUid: CLIENT,
+    clientFirstName: 'Tanvir',
+    patientCategory: 'elder_parent',
+    patientAgeLabel: '74 yrs (Father)',
+    careNeeds: 'Daily mobility help and BP checks',
+    requiredWorkerType: 'nurse',
+    cityArea: 'Gulshan, Dhaka',
+    shiftType: '12h_day',
+    budgetBdt: 2000,
+    preferredWorkerId: '',
+    assignedWorkerId: '',
+    patientName: '',
+    status: 'open',
+    ...overrides,
+  };
+}
+
+function careCase(overrides: Record<string, unknown> = {}) {
+  return {
+    requestId: 'req_1',
+    clientUid: CLIENT,
+    clientName: 'Tanvir',
+    patientName: 'Abdul Karim',
+    patientAgeLabel: '74 yrs (Father)',
+    patientCategory: 'elder_parent',
+    cityArea: 'Gulshan, Dhaka',
+    careSummary: 'Daily mobility help and BP checks',
+    shiftType: '12h_day',
+    assignedWorkerId: WORKER,
+    assignedWorkerName: 'Rahima Akter',
+    assignedWorkerType: 'nurse',
+    familyEmails: [FAMILY_EMAIL],
+    status: 'active',
+    ...overrides,
+  };
+}
+
+function hourlyLog(overrides: Record<string, unknown> = {}) {
+  return {
+    caseId: 'case_1',
+    clientUid: CLIENT,
+    assignedWorkerId: WORKER,
+    familyEmails: [FAMILY_EMAIL],
+    workerUid: WORKER,
+    workerName: 'Rahima Akter',
+    logDate: '2026-12-05',
+    hourSlot: '08:00 AM',
+    bloodPressure: '120/80',
+    pulseBpm: 74,
+    tempF: 98.4,
+    spo2: 98,
+    bloodSugarMmol: '6.1',
+    medicationGiven: 'Morning tablets',
+    mealHydration: 'Breakfast, 250ml water',
+    moodMobility: 'Alert',
+    notes: 'Stable morning.',
+    conditionFlag: 'normal',
+    createdAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+/** Seeds verified/pending workers, an open request, an active case. */
+async function seed() {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore() as unknown as Firestore;
+    const t = now();
+    await setDoc(doc(f, 'workers', WORKER), { ...workerProfile(WORKER, 'verified'), createdAt: t, updatedAt: t });
+    await setDoc(doc(f, 'workers', WORKER_B), { ...workerProfile(WORKER_B, 'verified'), uid: WORKER_B, createdAt: t, updatedAt: t });
+    await setDoc(doc(f, 'workers', PENDING_WORKER), { ...workerProfile(PENDING_WORKER, 'pending'), uid: PENDING_WORKER, createdAt: t, updatedAt: t });
+    await setDoc(doc(f, 'workers', WORKER, 'private', 'kyc'), {
+      uid: WORKER, email: 'w1@example.com', phone: '+8801700000000', nidRef: 'NID-1234', fullAddress: 'Road 1, Dhaka', updatedAt: t,
+    });
+    await setDoc(doc(f, 'careRequests', 'req_1'), { ...careRequest(), createdAt: t, updatedAt: t });
+    await setDoc(doc(f, 'careRequests', 'req_1', 'private', 'contact'), {
+      clientUid: CLIENT, contactPhone: '+8801711111111', streetAddress: 'House 18, Gulshan-2', familyEmails: [FAMILY_EMAIL], doctorContact: '', updatedAt: t,
+    });
+    await setDoc(doc(f, 'careCases', 'case_1'), { ...careCase(), createdAt: t, updatedAt: t });
+    await setDoc(doc(f, 'careCases', 'case_1', 'private', 'details'), {
+      clientUid: CLIENT, emergencyPhone: '+8801711111111', streetAddress: 'House 18, Gulshan-2', doctorContact: 'Dr. Rahman', updatedAt: t,
+    });
+    await setDoc(doc(f, 'careCases', 'case_1', 'hourlyLogs', 'log_1'), { ...hourlyLog(), createdAt: t });
+  });
+}
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-carepoint',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seed();
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Dirty dozen (original attack list)', () => {
+  it('1. a new worker cannot register as already verified', async () => {
+    const f = workerDb('worker_new');
+    const base = { ...workerProfile('worker_new', 'verified'), createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await assertFails(setDoc(doc(f, 'workers', 'worker_new'), base));
+    await assertSucceeds(setDoc(doc(f, 'workers', 'worker_new'), { ...base, verificationStatus: 'pending' }));
+  });
+
+  it('2. a worker cannot verify themselves, but can edit their bio', async () => {
+    const f = workerDb(PENDING_WORKER);
+    await assertFails(updateDoc(doc(f, 'workers', PENDING_WORKER), { verificationStatus: 'verified', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(f, 'workers', PENDING_WORKER), { bio: 'Updated bio with more detail.', updatedAt: serverTimestamp() }));
+  });
+
+  it('3. extra (ghost) fields on a care request are rejected', async () => {
+    const f = clientDb();
+    const ok = { ...careRequest(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await assertFails(setDoc(doc(f, 'careRequests', 'req_new'), { ...ok, isPriorityVip: true }));
+    await assertSucceeds(setDoc(doc(f, 'careRequests', 'req_new'), ok));
+  });
+
+  const application = (workerUid: string) => ({
+    requestId: 'req_1', clientUid: CLIENT, workerUid, workerName: 'Rahima Akter', workerType: 'nurse',
+    proposedRateBdt: 2000, pitchNote: 'I can start tomorrow.', status: 'submitted', createdAt: serverTimestamp(),
+  });
+
+  it('4. an unverified worker cannot apply; a verified one can', async () => {
+    await assertFails(setDoc(doc(workerDb(PENDING_WORKER), 'careRequests', 'req_1', 'applications', PENDING_WORKER), application(PENDING_WORKER)));
+    await assertSucceeds(setDoc(doc(workerDb(WORKER), 'careRequests', 'req_1', 'applications', WORKER), application(WORKER)));
+  });
+
+  it('5. a worker cannot apply in another worker\'s name', async () => {
+    await assertFails(setDoc(doc(workerDb(WORKER), 'careRequests', 'req_1', 'applications', WORKER_B), application(WORKER_B)));
+  });
+
+  it('6. only the assigned worker can write hourly logs', async () => {
+    await assertFails(setDoc(doc(workerDb(WORKER_B), 'careCases', 'case_1', 'hourlyLogs', 'log_x'), hourlyLog({ workerUid: WORKER_B })));
+    await assertSucceeds(setDoc(doc(workerDb(WORKER), 'careCases', 'case_1', 'hourlyLogs', 'log_x'), hourlyLog()));
+  });
+
+  it('7. no logs after a case is completed', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'careCases', 'case_1'), { status: 'completed' });
+    });
+    await assertFails(setDoc(doc(workerDb(WORKER), 'careCases', 'case_1', 'hourlyLogs', 'log_x'), hourlyLog()));
+  });
+
+  it('8. back-dated timestamps are rejected', async () => {
+    const f = clientDb();
+    const old = Timestamp.fromDate(new Date('2020-01-01T00:00:00Z'));
+    await assertFails(setDoc(doc(f, 'careRequests', 'req_old'), { ...careRequest(), createdAt: old, updatedAt: old }));
+  });
+
+  it('9. private KYC is only for the worker and staff', async () => {
+    await assertFails(getDoc(doc(clientDb(), 'workers', WORKER, 'private', 'kyc')));
+    await assertSucceeds(getDoc(doc(workerDb(WORKER), 'workers', WORKER, 'private', 'kyc')));
+    await assertSucceeds(getDoc(doc(managerDb(), 'workers', WORKER, 'private', 'kyc')));
+  });
+
+  it('10. an email alone gives no admin power (roles come only from the server)', async () => {
+    const pretender = db('pretender', VERIFIED('owner@example.com'));
+    await assertFails(getDocs(collection(pretender, 'careCases')));
+    await assertFails(getDocs(collection(pretender, 'staff')));
+  });
+
+  it('11. invalid document ids are rejected', async () => {
+    const f = clientDb();
+    const ok = { ...careRequest(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    await assertFails(setDoc(doc(f, 'careRequests', 'bad$id'), ok));
+    await assertFails(setDoc(doc(f, 'careRequests', 'x'.repeat(200)), ok));
+  });
+
+  it('12. family members cannot edit clinical logs', async () => {
+    await assertFails(updateDoc(doc(familyDb(), 'careCases', 'case_1', 'hourlyLogs', 'log_1'), { notes: 'Edited note', pulseBpm: 99 }));
+    await assertFails(updateDoc(doc(clientDb(), 'careCases', 'case_1', 'hourlyLogs', 'log_1'), { notes: 'Edited note' }));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Staff roles (0.2 / 0.6)', () => {
+  it('any staff role can list workers, requests and cases', async () => {
+    await assertSucceeds(getDocs(collection(managerDb(), 'workers')));
+    await assertSucceeds(getDocs(collection(managerDb(), 'careRequests')));
+    await assertSucceeds(getDocs(collection(managerDb(), 'careCases')));
+  });
+
+  it('a normal user cannot list every case', async () => {
+    await assertFails(getDocs(collection(strangerDb(), 'careCases')));
+  });
+
+  it('only the super admin can read the staff list, and nobody writes it from the app', async () => {
+    await assertSucceeds(getDocs(collection(superDb(), 'staff')));
+    await assertFails(getDocs(collection(managerDb(), 'staff')));
+    await assertFails(setDoc(doc(superDb(), 'staff', 'someone'), { uid: 'someone', role: 'super_admin' }));
+  });
+
+  it('staff can verify a worker', async () => {
+    await assertSucceeds(updateDoc(doc(managerDb(), 'workers', PENDING_WORKER), { verificationStatus: 'verified', updatedAt: serverTimestamp() }));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Approval before care starts (0.14)', () => {
+  it('the client can choose a verified worker (pending approval)', async () => {
+    await assertSucceeds(updateDoc(doc(clientDb(), 'careRequests', 'req_1'), {
+      assignedWorkerId: WORKER, patientName: 'Abdul Karim', status: 'pending_approval', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('the client cannot choose an unverified worker', async () => {
+    await assertFails(updateDoc(doc(clientDb(), 'careRequests', 'req_1'), {
+      assignedWorkerId: PENDING_WORKER, patientName: 'Abdul Karim', status: 'pending_approval', updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('the client cannot start care by themselves', async () => {
+    await assertFails(updateDoc(doc(clientDb(), 'careRequests', 'req_1'), {
+      assignedWorkerId: WORKER, status: 'assigned', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(clientDb(), 'careCases', 'case_new'), { ...careCase(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
+
+  it('staff approve: request becomes assigned and the case is created together', async () => {
+    const f = managerDb();
+    const batch = writeBatch(f);
+    batch.update(doc(f, 'careRequests', 'req_1'), { assignedWorkerId: WORKER, patientName: 'Abdul Karim', status: 'assigned', updatedAt: serverTimestamp() });
+    batch.set(doc(f, 'careCases', 'case_new'), { ...careCase(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    batch.set(doc(f, 'careCases', 'case_new', 'private', 'details'), {
+      clientUid: CLIENT, emergencyPhone: '+8801711111111', streetAddress: 'House 18, Gulshan-2', doctorContact: '', updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('staff cannot create a case unless the request is assigned to that worker', async () => {
+    const f = managerDb();
+    await assertFails(setDoc(doc(f, 'careCases', 'case_new'), { ...careCase(), createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
+
+  it('the chosen worker sees the client address only after care is assigned', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'careRequests', 'req_1'), { assignedWorkerId: WORKER, patientName: 'Abdul Karim', status: 'pending_approval' });
+    });
+    await assertFails(getDoc(doc(workerDb(WORKER), 'careRequests', 'req_1', 'private', 'contact')));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'careRequests', 'req_1'), { status: 'assigned' });
+    });
+    await assertSucceeds(getDoc(doc(workerDb(WORKER), 'careRequests', 'req_1', 'private', 'contact')));
+  });
+
+  it('the client can cancel while waiting for approval', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'careRequests', 'req_1'), { assignedWorkerId: WORKER, patientName: 'Abdul Karim', status: 'pending_approval' });
+    });
+    await assertSucceeds(updateDoc(doc(clientDb(), 'careRequests', 'req_1'), { status: 'cancelled', assignedWorkerId: '', updatedAt: serverTimestamp() }));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Privacy fixes (0.9 / 0.10)', () => {
+  it('invited family can read updates but not the address', async () => {
+    await assertSucceeds(getDoc(doc(familyDb(), 'careCases', 'case_1')));
+    await assertSucceeds(getDocs(query(collection(familyDb(), 'careCases', 'case_1', 'hourlyLogs'), where('familyEmails', 'array-contains', FAMILY_EMAIL))));
+    await assertFails(getDoc(doc(familyDb(), 'careCases', 'case_1', 'private', 'details')));
+  });
+
+  it('the client and the assigned worker can read the address', async () => {
+    await assertSucceeds(getDoc(doc(clientDb(), 'careCases', 'case_1', 'private', 'details')));
+    await assertSucceeds(getDoc(doc(workerDb(WORKER), 'careCases', 'case_1', 'private', 'details')));
+  });
+
+  it('a log must carry exactly the case\'s family list', async () => {
+    await assertFails(setDoc(doc(workerDb(WORKER), 'careCases', 'case_1', 'hourlyLogs', 'log_x'), hourlyLog({ familyEmails: [FAMILY_EMAIL, 'outsider@example.com'] })));
+  });
+
+  it('strangers cannot read a care case', async () => {
+    await assertFails(getDoc(doc(strangerDb(), 'careCases', 'case_1')));
+    await assertFails(getDoc(doc(db(null), 'careCases', 'case_1')));
+  });
+});

@@ -35,10 +35,11 @@ import {
   WorkerProfile,
   WorkerType,
   CareRequest,
+  REQUEST_STATUS_LABELS,
 } from '../types/care';
 import {
-  assignWorkerAndLaunchCase,
   cancelCareRequest,
+  chooseWorkerForRequest,
   createCareRequest,
   subscribeMyCareRequests,
   subscribeRequestApplicationsForClient,
@@ -87,7 +88,7 @@ const SERVICE_CARDS: {
     title: 'Post-Surgery & Home Nursing',
     subtitle:
       'Registered nurses for hospital-to-home recovery, wound dressing, IV/catheter care, nebulization, SpO2 tracking, and physician coordination.',
-    needScope: 'BMDC Reg. Nurse · Wound, IV & SpO2',
+    needScope: 'BNMC Reg. Nurse · Wound, IV & SpO2',
     workerType: 'nurse',
     image: '/src/assets/images/service_nursing_home_1796162047658.jpg',
   },
@@ -134,7 +135,7 @@ const CARE_NEEDS_GUIDE: Record<
       'Child & infant care support: feeding routine, sterilized bottle prep, hygiene, nap supervision, and hourly Family Panel updates.',
   },
   post_surgery: {
-    specialistNeeded: 'BMDC Registered Nurse',
+    specialistNeeded: 'BNMC Registered Nurse',
     hourlyFocus: 'SpO2, fever, wound & IV checks',
     homeItems: [
       'Hospital discharge summary & Rx sheet',
@@ -338,11 +339,11 @@ const HOME_FAQS = [
   },
   {
     q: 'How does worker selection from client choices work?',
-    a: 'After you post your support needs, zone, shift schedule, and daily BDT budget, verified nurses and caregivers in that area review the non-PII requirement summary and submit applications. You or the agency owner can approve the best fit.',
+    a: 'After you post your support needs, zone, shift schedule, and daily BDT budget, verified nurses and caregivers in that area review the non-PII requirement summary and submit applications. You choose the one you prefer (or ask Carepoint to choose), and Carepoint\'s care team confirms before the care starts.',
   },
   {
     q: 'Are our home address and phone number visible to everyone?',
-    a: 'No. Street addresses, phone numbers, and NID references are stored in isolated private subcollections accessible only to you, the agency Super Admin, and the nurse or caregiver assigned to your active case.',
+    a: 'No. Street addresses, phone numbers, and NID references are stored separately and are visible only to you, Carepoint\'s care team, and the nurse or caregiver assigned to your active case. Family members you invite can follow care updates but cannot see your address or phone number.',
   },
 ];
 
@@ -450,7 +451,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
   useEffect(() => {
     if (!user || myRequests.length === 0) return;
     const unsubs = myRequests
-      .filter((r) => r.status === 'open')
+      .filter((r) => r.status === 'open' || r.status === 'pending_approval')
       .map((req) =>
         subscribeRequestApplicationsForClient(req.id, user.uid, (apps) => {
           setApplicationsByReq((prev) => ({ ...prev, [req.id]: apps }));
@@ -600,23 +601,24 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
     }
   };
 
+  // The client chooses a worker; Carepoint's care team then approves and starts the care.
   const handleAcceptApplication = async (req: CareRequest, app: WorkerApplication) => {
     const matchedWorker = workers.find((w) => w.uid === app.workerUid);
     if (!matchedWorker) {
-      setActionNotice('Worker profile is currently unavailable for assignment. Agency admin can assign directly.');
+      setActionNotice('This worker is not available right now. Please choose another, or Carepoint can assign one for you.');
       return;
     }
     const pName = patientNameMap[req.id]?.trim() || `${req.clientFirstName}'s Family Member`;
     const dContact = doctorContactMap[req.id]?.trim() || '';
-    await assignWorkerAndLaunchCase({
+    await chooseWorkerForRequest({
       request: req,
-      worker: matchedWorker,
+      workerUid: matchedWorker.uid,
       patientName: pName,
       doctorContact: dContact,
       applicationId: app.id,
     });
     setActionNotice(
-      `Care case activated with ${matchedWorker.fullName}. Open the Family Monitor panel to track hourly updates.`
+      `You chose ${matchedWorker.fullName}. Carepoint's care team will confirm and start the care. Once it starts, you'll see live updates in the Family Monitor.`
     );
   };
 
@@ -639,7 +641,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
     post_surgery: {
       icon: <Stethoscope className="w-4 h-4" />,
       shortTitle: 'Nurse Support',
-      shortNote: 'BMDC Reg. Nurse · Wound, IV & SpO2',
+      shortNote: 'BNMC Reg. Nurse · Wound, IV & SpO2',
       image: '/src/assets/images/service_nursing_home_1796162047658.jpg',
     },
     special_needs: {
@@ -673,8 +675,8 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                 </h1>
 
                 <p className="text-[16px] text-slate-600 leading-[1.65] max-w-[54ch]">
-                  ShebaCare BD connects families across Bangladesh with NID-verified caregivers and
-                  BMDC-registered nurses for aging parents, children, and post-surgery home recovery
+                  Carepoint connects families across Bangladesh with NID-verified caregivers and
+                  BNMC-registered nurses for aging parents, children, and post-surgery home recovery
                   with hourly vitals tracking.
                 </p>
 
@@ -704,7 +706,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                     </div>
                     <div>
                       <p className="font-display text-sm font-bold text-[#0B1F52]">100% Verified</p>
-                      <p className="text-xs text-slate-500">NID &amp; BMDC Screened</p>
+                      <p className="text-xs text-slate-500">NID &amp; BNMC Screened</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -828,7 +830,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                         </div>
                         <div>
                           <span className="text-blue-200/70 block text-[11px]">Screening</span>
-                          <span className="font-mono font-semibold text-sky-300">NID &amp; BMDC</span>
+                          <span className="font-mono font-semibold text-sky-300">NID &amp; BNMC</span>
                         </div>
                         <div>
                           <span className="text-blue-200/70 block text-[11px]">Family Viewers</span>
@@ -1024,7 +1026,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
             <div className="xl:col-span-7 bg-[#F5F8FE] text-slate-900 rounded-2xl border-[5px] border-[#071538]/90 shadow-2xl overflow-hidden">
               <div className="bg-white border-b border-[#DCE6F7] px-4 py-2.5 flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-display font-bold text-[#0B1F52]">
-                  ShebaCare BD · Family Monitor
+                  Carepoint · Family Monitor
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
                   Sample Live Preview
@@ -1251,7 +1253,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                 AI Doctor Guidance for Your Parents — Unlocked After Onboarding
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed max-w-[56ch]">
-                Once you complete onboarding with ShebaCare BD, your family also receives our{' '}
+                Once you complete onboarding with Carepoint, your family also receives our{' '}
                 <span className="font-semibold text-[#0B1F52]">
                   AI Parent Doctor &amp; Nutrition Advisor
                 </span>{' '}
@@ -1499,7 +1501,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
             <p className="text-xs font-mono font-semibold text-[#1E50C8] mb-2">02. Agency Vetting</p>
             <h3 className="text-sm font-bold text-[#0B1F52]">Verified Nurses &amp; Staff</h3>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-              Every caregiver and BMDC-registered nurse undergoes NID and credential verification.
+              Every caregiver and BNMC-registered nurse undergoes NID and credential verification.
             </p>
           </div>
           <div className="p-7 hover:bg-[#F7FAFF] transition-colors">
@@ -1840,7 +1842,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                     What to Prepare at Home ({estDays}-Day Plan)
                   </span>
                   <span className="font-mono text-[#1E50C8] font-medium">
-                    {estWorkerType === 'nurse' ? 'BMDC Reg. Nurse' : 'Trained Caregiver'}
+                    {estWorkerType === 'nurse' ? 'BNMC Reg. Nurse' : 'Trained Caregiver'}
                   </span>
                 </div>
                 <ul className="space-y-1.5 text-slate-700">
@@ -2485,7 +2487,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                   className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] rounded-xl transition-colors"
                 >
                   <ClipboardCheck className="w-4 h-4" />
-                  View Active Family Report
+                  Open Family Monitor
                 </button>
               )}
             </div>
@@ -2532,11 +2534,9 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                           <span className="text-xs font-semibold text-[#0B1F52] px-2.5 py-1 bg-[#EBF2FF] border border-[#C9DAFB] rounded-lg">
                             {req.status === 'open'
                               ? 'Open for Workers'
-                              : req.status === 'assigned'
-                              ? 'Assigned & Active'
-                              : 'Cancelled'}
+                              : REQUEST_STATUS_LABELS[req.status]}
                           </span>
-                          {req.status === 'open' && (
+                          {(req.status === 'open' || req.status === 'pending_approval') && (
                             <button
                               type="button"
                               onClick={() => cancelCareRequest(req.id)}
@@ -2547,6 +2547,23 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                           )}
                         </div>
                       </div>
+
+                      {req.status === 'pending_approval' && (
+                        <div className="pt-4 border-t border-[#E6EEFA] text-xs text-slate-700 space-y-1">
+                          <p>
+                            You chose{' '}
+                            <span className="font-semibold text-[#0B1F52]">
+                              {apps.find((a) => a.workerUid === req.assignedWorkerId)?.workerName ||
+                                'a verified worker'}
+                            </span>{' '}
+                            for {req.patientName || 'your family member'}.
+                          </p>
+                          <p className="text-slate-500">
+                            Carepoint's care team will call you to confirm, then the care starts and
+                            live updates appear in the Family Monitor.
+                          </p>
+                        </div>
+                      )}
 
                       {req.status === 'open' && (
                         <div className="pt-4 border-t border-[#E6EEFA]">
@@ -2613,7 +2630,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] rounded-xl transition-colors whitespace-nowrap shrink-0"
                                   >
                                     <UserCheck className="w-3.5 h-3.5" />
-                                    Approve &amp; Start Care
+                                    Choose This Worker
                                   </button>
                                 </div>
                               ))}
@@ -2640,7 +2657,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1F52] tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
-                ShebaCare BD Care &amp; Platform Highlights
+                Carepoint Care &amp; Platform Highlights
               </h2>
             </div>
             <p className="text-sm text-slate-600 max-w-md leading-relaxed">
@@ -2746,7 +2763,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
         <div className="bg-royal-showcase text-white rounded-3xl p-9 sm:p-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 border border-[#1E3B7E] shadow-[0_24px_56px_-24px_rgba(11,31,82,0.38)]">
           <div className="max-w-2xl space-y-3">
             <span className="inline-block px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-sky-200">
-              ShebaCare BD Home Platform
+              Carepoint Home Platform
             </span>
             <h2
               className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight"

@@ -45,34 +45,15 @@ import {
   submitWorkerApplication,
   upsertWorkerProfile,
 } from '../services/careService';
+import { dhakaDateIso, dhakaHour, hourSlotLabel, hourSlotsForShift } from '../lib/time';
 
 interface WorkerPanelProps {
   user: User | null;
   onSignIn: () => void;
 }
 
-const HOUR_SLOTS = [
-  '06:00 AM',
-  '07:00 AM',
-  '08:00 AM',
-  '09:00 AM',
-  '10:00 AM',
-  '11:00 AM',
-  '12:00 PM',
-  '01:00 PM',
-  '02:00 PM',
-  '03:00 PM',
-  '04:00 PM',
-  '05:00 PM',
-  '06:00 PM',
-  '07:00 PM',
-  '08:00 PM',
-  '09:00 PM',
-  '10:00 PM',
-  '11:00 PM',
-];
-
-const todayIso = () => new Date().toISOString().slice(0, 10);
+// Dates use Bangladesh time, so early-morning logs get the right date.
+const todayIso = () => dhakaDateIso();
 
 export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'choices' | 'patients'>('profile');
@@ -85,7 +66,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
   const [workerType, setWorkerType] = useState<WorkerType>('nurse');
   const [specialty, setSpecialty] = useState('Elder Care & Post-Op Nursing');
   const [experienceYears, setExperienceYears] = useState(3);
-  const [bmdcOrCertNo, setBmdcOrCertNo] = useState('');
+  const [licenseOrCertNo, setLicenseOrCertNo] = useState('');
   const [serviceAreas, setServiceAreas] = useState<string[]>(['Gulshan, Dhaka', 'Banani, Dhaka']);
   const [shiftTypes, setShiftTypes] = useState<ShiftType[]>(['12h_day']);
   const [dailyRateBdt, setDailyRateBdt] = useState(1600);
@@ -115,7 +96,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
 
   // Hourly Log Form
   const [logDate, setLogDate] = useState(todayIso());
-  const [hourSlot, setHourSlot] = useState('09:00 AM');
+  const [hourSlot, setHourSlot] = useState(() => hourSlotLabel(dhakaHour()));
   const [bloodPressure, setBloodPressure] = useState('120/80 mmHg');
   const [pulseBpm, setPulseBpm] = useState(76);
   const [tempF, setTempF] = useState(98.4);
@@ -155,7 +136,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
         setWorkerType(prof.workerType);
         setSpecialty(prof.specialty);
         setExperienceYears(prof.experienceYears);
-        setBmdcOrCertNo(prof.bmdcOrCertNo);
+        setLicenseOrCertNo(prof.licenseOrCertNo);
         setServiceAreas(prof.serviceAreas);
         setShiftTypes(prof.shiftTypes);
         setDailyRateBdt(prof.dailyRateBdt);
@@ -302,7 +283,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
         workerType,
         specialty,
         experienceYears,
-        bmdcOrCertNo,
+        licenseOrCertNo,
         serviceAreas,
         shiftTypes,
         dailyRateBdt,
@@ -412,7 +393,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
             Nurse &amp; Caregiver Portal
           </h1>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            Sign in with Google to create your caregiver or BMDC nurse profile, select from open
+            Sign in with Google to create your caregiver or BNMC nurse profile, select from open
             client care requests, and submit hour-by-hour vitals and end-of-day family reports.
           </p>
           <button
@@ -519,7 +500,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                 to clients and you can select open client care requests.
               </p>
               <div className="pt-4 border-t border-white/10 space-y-2 text-xs text-blue-100/90 font-mono">
-                <p>01. Register Nurse (BMDC) or Caregiver</p>
+                <p>01. Register Nurse (BNMC) or Caregiver</p>
                 <p>02. Agency owner verifies NID &amp; cert</p>
                 <p>03. Apply to open client care requests</p>
                 <p>04. Log hourly vitals &amp; daily summary</p>
@@ -559,7 +540,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                       onChange={(e) => setWorkerType(e.target.value as WorkerType)}
                       className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1E50C8]"
                     >
-                      <option value="nurse">Registered Nurse (BMDC / Diploma)</option>
+                      <option value="nurse">Registered Nurse (BNMC / Diploma)</option>
                       <option value="caregiver">Trained Caregiver (Elder / Child)</option>
                     </select>
                   </div>
@@ -574,8 +555,8 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                       type="text"
                       required
                       maxLength={60}
-                      value={bmdcOrCertNo}
-                      onChange={(e) => setBmdcOrCertNo(e.target.value)}
+                      value={licenseOrCertNo}
+                      onChange={(e) => setLicenseOrCertNo(e.target.value)}
                       placeholder="BNMC-48219 / CERT-BD"
                       className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E50C8]"
                     />
@@ -1033,7 +1014,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                           onChange={(e) => setHourSlot(e.target.value)}
                           className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                         >
-                          {HOUR_SLOTS.map((slot) => (
+                          {hourSlotsForShift(activeCase?.shiftType).map((slot) => (
                             <option key={slot} value={slot}>
                               {slot}
                             </option>

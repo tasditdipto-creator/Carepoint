@@ -12,7 +12,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
   src,
   alt,
   className = 'w-full h-full object-cover',
-  fallbackTitle = 'ShebaCare BD',
+  fallbackTitle = 'Carepoint',
 }) => {
   const [failed, setFailed] = useState(false);
 

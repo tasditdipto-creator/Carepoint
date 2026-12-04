@@ -1,9 +1,11 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { checkAiAccess, registerStaffRoutes } from './server/admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +39,8 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
 
+  registerStaffRoutes(app);
+
   app.post('/api/ai-doctor-advice', async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as DoctorAdviceRequest;
     const parentAge = sanitizeText(body.parentAge, 50) || 'Aging parent (65+ years)';
@@ -60,15 +64,11 @@ async function startServer() {
       return;
     }
 
+    // Signed-in users with an active care case (or staff) only, within the daily limit.
+    if (!(await checkAiAccess(req, res))) return;
+
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build',
-          },
-        },
-      });
+      const ai = new GoogleGenAI({ apiKey });
 
       const promptParts = [
         `Parent Profile / Age: ${parentAge}`,
@@ -84,7 +84,7 @@ async function startServer() {
         contents: `Provide practical daily doctor-style home care and nutrition guidance for an aging parent in Bangladesh based on these details:\n\n${promptParts}`,
         config: {
           systemInstruction: [
-            'You are an experienced, compassionate Bangladeshi family physician and geriatric home-care advisor for ShebaCare BD.',
+            'You are an experienced, compassionate Bangladeshi family physician and geriatric home-care advisor for Carepoint.',
             'Advise adult children and home caregivers on: (1) What the parent should do daily (safe rest, gentle mobility, hydration reminders, vitals checks, medicine timing adherence), (2) What the parent should eat and drink using accessible, familiar Bangladeshi home foods (such as soft khichuri, moong dal, boiled egg, steamed rui/katla fish, laushak/palong shak, oats, plain tok doi, soups, and oral hydration when appropriate), (3) Foods or habits to limit/avoid, and (4) Red-flag warning signs requiring immediate in-person physician or emergency hospital care in Bangladesh.',
             'Safety rules: Never prescribe specific prescription drug dosages or replace a licensed BMDC doctor. Keep each bullet concise, clear, and actionable for caregivers and families.',
           ].join(' '),
@@ -192,7 +192,7 @@ async function startServer() {
   if (isProduction) {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
@@ -203,7 +203,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
 
-    app.use('*', async (req, res, next) => {
+    app.use('*', async (req: Request, res: Response, next: (err?: unknown) => void) => {
       if (req.originalUrl.startsWith('/api/')) {
         next();
         return;
@@ -221,7 +221,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ShebaCare BD server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Carepoint server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

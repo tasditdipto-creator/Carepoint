@@ -31,12 +31,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'olaondj@gmail.com';
+    // Staff roles are Firebase Auth custom claims set only by the server
+    // (server/admin.ts). No email addresses are written in these rules.
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.get('role', '') == 'super_admin';
     }
 
-    function isAdmin() {
-      return isBootstrappedAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    function isStaff() {
+      return isSignedIn()
+        && request.auth.token.get('role', '') in ['super_admin', 'care_manager', 'nurse_supervisor', 'finance'];
     }
 
     function isValidEmailList(arr) {
@@ -54,15 +57,6 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints ---
-    function isValidAdminRecord(data) {
-      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'name', 'createdAt'])
-        && isValidId(data.uid)
-        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
-        && data.createdAt is timestamp;
-    }
-
     function isValidUserAccount(data) {
       return data.keys().hasAll(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
@@ -86,13 +80,13 @@ service cloud.firestore {
     function isValidWorkerProfile(data) {
       return data.keys().hasAll([
           'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
-          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
           'languages', 'bio', 'verificationStatus', 'availableForWork',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
-          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
           'languages', 'bio', 'verificationStatus', 'availableForWork',
           'createdAt', 'updatedAt'
         ])
@@ -101,7 +95,7 @@ service cloud.firestore {
         && data.workerType in ['nurse', 'caregiver']
         && data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120
         && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
-        && data.bmdcOrCertNo is string && data.bmdcOrCertNo.size() >= 2 && data.bmdcOrCertNo.size() <= 60
+        && data.licenseOrCertNo is string && data.licenseOrCertNo.size() >= 2 && data.licenseOrCertNo.size() <= 60
         && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 8
         && data.serviceAreas[0] is string && data.serviceAreas[0].size() >= 2 && data.serviceAreas[0].size() <= 60
         && data.shiftTypes is list && data.shiftTypes.size() >= 1 && data.shiftTypes.size() <= 4
@@ -130,13 +124,13 @@ service cloud.firestore {
       return data.keys().hasAll([
           'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
           'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
-          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'status',
+          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'patientName', 'status',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
           'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
-          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'status',
+          'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'patientName', 'status',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.clientUid)
@@ -150,18 +144,20 @@ service cloud.firestore {
         && data.budgetBdt is number && data.budgetBdt >= 300 && data.budgetBdt <= 50000
         && data.preferredWorkerId is string && data.preferredWorkerId.size() <= 128
         && data.assignedWorkerId is string && data.assignedWorkerId.size() <= 128
-        && data.status in ['open', 'assigned', 'cancelled']
+        && data.patientName is string && data.patientName.size() <= 100
+        && data.status in ['open', 'pending_approval', 'assigned', 'cancelled']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidCareRequestPrivateContact(data) {
-      return data.keys().hasAll(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'updatedAt'])
-        && data.keys().hasOnly(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'updatedAt'])
+      return data.keys().hasAll(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'doctorContact', 'updatedAt'])
+        && data.keys().hasOnly(['clientUid', 'contactPhone', 'streetAddress', 'familyEmails', 'doctorContact', 'updatedAt'])
         && isValidId(data.clientUid)
         && data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30
         && data.streetAddress is string && data.streetAddress.size() >= 4 && data.streetAddress.size() <= 240
         && isValidEmailList(data.familyEmails)
+        && data.doctorContact is string && data.doctorContact.size() <= 140
         && data.updatedAt is timestamp;
     }
 
@@ -291,27 +287,17 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // --- 1. Admins ---
-    match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin();
-      allow create: if isBootstrappedAdmin()
-        && isValidId(userId)
-        && isValidAdminRecord(incoming())
-        && incoming().uid == userId
-        && incoming().createdAt == request.time;
-      allow update: if isBootstrappedAdmin()
-        && isValidId(userId)
-        && isValidAdminRecord(incoming())
-        && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt;
-      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    // --- 1. Staff directory (written only by the server with the Admin SDK) ---
+    match /staff/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow write: if false;
     }
 
     // --- 2. Users (Minimal account + Private PII subcollection) ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -326,13 +312,13 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isStaff() ||
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredPanel', 'updatedAt']))
         );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isStaff() && isValidId(userId);
 
       match /private/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isStaff());
         allow list: if false;
         allow create: if isVerifiedUser()
           && isValidId(userId)
@@ -350,10 +336,10 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'city', 'updatedAt']))
           );
-        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+        allow delete: if isStaff() && isValidId(userId) && isValidId(docId);
       }
     }
 
@@ -362,9 +348,9 @@ service cloud.firestore {
       allow get: if isValidId(workerId) && (
         existing().verificationStatus == 'verified'
         || isOwner(workerId)
-        || isAdmin()
+        || isStaff()
       );
-      allow list: if isBootstrappedAdmin()
+      allow list: if isStaff()
         || existing().verificationStatus == 'verified'
         || (isSignedIn() && existing().uid == request.auth.uid);
       allow create: if isVerifiedUser()
@@ -382,21 +368,21 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
             'verificationStatus', 'availableForWork', 'dailyRateBdt', 'updatedAt'
           ])) ||
           (isOwner(workerId)
             && incoming().verificationStatus == existing().verificationStatus
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'workerType', 'specialty', 'experienceYears',
-              'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+              'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
               'languages', 'bio', 'availableForWork', 'updatedAt'
             ]))
         );
-      allow delete: if isAdmin() && isValidId(workerId);
+      allow delete: if isStaff() && isValidId(workerId);
 
       match /private/{docId} {
-        allow get: if isValidId(workerId) && isValidId(docId) && (isOwner(workerId) || isAdmin());
+        allow get: if isValidId(workerId) && isValidId(docId) && (isOwner(workerId) || isStaff());
         allow list: if false;
         allow create: if isVerifiedUser()
           && isValidId(workerId)
@@ -414,24 +400,24 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(workerId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'nidRef', 'fullAddress', 'updatedAt']))
           );
-        allow delete: if isAdmin() && isValidId(workerId) && isValidId(docId);
+        allow delete: if isStaff() && isValidId(workerId) && isValidId(docId);
       }
     }
 
     // --- 4. Care Requests (Client service selection + Applications subcollection) ---
     match /careRequests/{requestId} {
       allow get: if isValidId(requestId) && (
-        isAdmin() ||
+        isStaff() ||
         (isSignedIn() && (
           existing().clientUid == request.auth.uid
           || existing().assignedWorkerId == request.auth.uid
           || existing().status == 'open'
         ))
       );
-      allow list: if isBootstrappedAdmin() || (
+      allow list: if isStaff() || (
         isSignedIn() && (
           existing().clientUid == request.auth.uid
           || existing().assignedWorkerId == request.auth.uid
@@ -444,6 +430,7 @@ service cloud.firestore {
         && incoming().clientUid == request.auth.uid
         && incoming().status == 'open'
         && incoming().assignedWorkerId == ''
+        && incoming().patientName == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -453,31 +440,38 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'status', 'updatedAt'])) ||
+          // Carepoint staff approve, send back or assign.
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'patientName', 'status', 'updatedAt'])) ||
           (isOwner(existing().clientUid)
-            && existing().status == 'open'
+            && existing().status in ['open', 'pending_approval']
             && (
+              // Edit, withdraw a choice (back to open) or cancel.
               (incoming().status in ['open', 'cancelled']
                 && incoming().assignedWorkerId == ''
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'patientAgeLabel', 'careNeeds', 'requiredWorkerType', 'cityArea',
-                  'shiftType', 'budgetBdt', 'preferredWorkerId', 'status', 'updatedAt'
+                  'shiftType', 'budgetBdt', 'preferredWorkerId', 'patientName',
+                  'assignedWorkerId', 'status', 'updatedAt'
                 ])) ||
-              (incoming().status == 'assigned'
+              // Choose a verified worker. Care starts only after staff approval.
+              (existing().status == 'open'
+                && incoming().status == 'pending_approval'
                 && isValidId(incoming().assignedWorkerId)
                 && exists(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId))
                 && get(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId)).data.verificationStatus == 'verified'
-                && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'status', 'updatedAt']))
+                && incoming().patientName.size() >= 1
+                && incoming().diff(existing()).affectedKeys().hasOnly(['assignedWorkerId', 'patientName', 'status', 'updatedAt']))
             ))
         );
-      allow delete: if isAdmin() && isValidId(requestId);
+      allow delete: if isStaff() && isValidId(requestId);
 
       match /private/{docId} {
         allow get: if isValidId(requestId) && isValidId(docId) && (
-          isAdmin() ||
+          isStaff() ||
           (isSignedIn() && (
             get(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid == request.auth.uid ||
-            get(/databases/$(database)/documents/careRequests/$(requestId)).data.assignedWorkerId == request.auth.uid
+            (get(/databases/$(database)/documents/careRequests/$(requestId)).data.assignedWorkerId == request.auth.uid
+              && get(/databases/$(database)/documents/careRequests/$(requestId)).data.status == 'assigned')
           ))
         );
         allow list: if false;
@@ -498,21 +492,21 @@ service cloud.firestore {
           && incoming().clientUid == existing().clientUid
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
-            (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['contactPhone', 'streetAddress', 'familyEmails', 'updatedAt']))
+            isStaff() ||
+            (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['contactPhone', 'streetAddress', 'familyEmails', 'doctorContact', 'updatedAt']))
           );
-        allow delete: if isAdmin() && isValidId(requestId) && isValidId(docId);
+        allow delete: if isStaff() && isValidId(requestId) && isValidId(docId);
       }
 
       match /applications/{workerId} {
         allow get: if isValidId(requestId) && isValidId(workerId) && (
-          isAdmin() ||
+          isStaff() ||
           (isSignedIn() && (
             workerId == request.auth.uid ||
             get(/databases/$(database)/documents/careRequests/$(requestId)).data.clientUid == request.auth.uid
           ))
         );
-        allow list: if isBootstrappedAdmin() || (
+        allow list: if isStaff() || (
           isSignedIn() && (
             existing().workerUid == request.auth.uid ||
             existing().clientUid == request.auth.uid
@@ -541,46 +535,45 @@ service cloud.firestore {
           && incoming().workerUid == existing().workerUid
           && incoming().createdAt == existing().createdAt
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(existing().clientUid)
               && existing().status == 'submitted'
               && incoming().status in ['accepted', 'declined']
               && incoming().diff(existing()).affectedKeys().hasOnly(['status']))
           );
-        allow delete: if isAdmin() && isValidId(requestId) && isValidId(workerId);
+        allow delete: if isStaff() && isValidId(requestId) && isValidId(workerId);
       }
     }
 
     // --- 5. Care Cases (Active Placements, Hourly Logs, End-of-Day Reports) ---
     match /careCases/{caseId} {
       allow get: if isValidId(caseId) && (
-        isAdmin() ||
+        isStaff() ||
         (isSignedIn() && (
           existing().clientUid == request.auth.uid
           || existing().assignedWorkerId == request.auth.uid
           || isFamilyMember(existing().familyEmails)
         ))
       );
-      allow list: if isBootstrappedAdmin() || (
+      allow list: if isStaff() || (
         isSignedIn() && (
           existing().clientUid == request.auth.uid
           || existing().assignedWorkerId == request.auth.uid
           || isFamilyMember(existing().familyEmails)
         )
       );
-      allow create: if isVerifiedUser()
+      // Only Carepoint staff start care, in the same batch that marks the request 'assigned'.
+      allow create: if isStaff()
         && isValidId(caseId)
         && isValidCareCase(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/careRequests/$(incoming().requestId))
+        && getAfter(/databases/$(database)/documents/careRequests/$(incoming().requestId)).data.status == 'assigned'
+        && getAfter(/databases/$(database)/documents/careRequests/$(incoming().requestId)).data.assignedWorkerId == incoming().assignedWorkerId
+        && getAfter(/databases/$(database)/documents/careRequests/$(incoming().requestId)).data.clientUid == incoming().clientUid
         && exists(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId))
-        && get(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId)).data.verificationStatus == 'verified'
-        && (
-          isAdmin() ||
-          (incoming().clientUid == request.auth.uid
-            && get(/databases/$(database)/documents/careRequests/$(incoming().requestId)).data.clientUid == request.auth.uid)
-        );
+        && get(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId)).data.verificationStatus == 'verified';
       allow update: if isVerifiedUser()
         && isValidId(caseId)
         && isValidCareCase(incoming())
@@ -589,20 +582,21 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isStaff() ||
           (isOwner(existing().clientUid)
             && existing().status != 'completed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails', 'status', 'updatedAt']))
         );
-      allow delete: if isAdmin() && isValidId(caseId);
+      allow delete: if isStaff() && isValidId(caseId);
 
       match /private/{docId} {
         allow get: if isValidId(caseId) && isValidId(docId) && (
-          isAdmin() ||
+          isStaff() ||
+          // Address and emergency phone: the client, the assigned worker and staff only.
+          // Invited family viewers see clinical updates but not these details.
           (isSignedIn() && (
             get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid == request.auth.uid
             || get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid
-            || isFamilyMember(get(/databases/$(database)/documents/careCases/$(caseId)).data.familyEmails)
           ))
         );
         allow list: if false;
@@ -613,11 +607,8 @@ service cloud.firestore {
           && isValidCareCasePrivateDetails(incoming())
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/careCases/$(caseId))
-          && (
-            isAdmin() ||
-            (incoming().clientUid == request.auth.uid
-              && getAfter(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid == request.auth.uid)
-          );
+          && getAfter(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid == incoming().clientUid
+          && isStaff();
         allow update: if isVerifiedUser()
           && isValidId(caseId)
           && isValidId(docId)
@@ -626,23 +617,23 @@ service cloud.firestore {
           && incoming().clientUid == existing().clientUid
           && incoming().updatedAt == request.time
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(existing().clientUid)
               && incoming().diff(existing()).affectedKeys().hasOnly(['emergencyPhone', 'streetAddress', 'doctorContact', 'updatedAt']))
           );
-        allow delete: if isAdmin() && isValidId(caseId) && isValidId(docId);
+        allow delete: if isStaff() && isValidId(caseId) && isValidId(docId);
       }
 
       match /hourlyLogs/{logId} {
         allow get: if isValidId(caseId) && isValidId(logId) && (
-          isAdmin() ||
+          isStaff() ||
           (isSignedIn() && (
             existing().clientUid == request.auth.uid
             || existing().assignedWorkerId == request.auth.uid
             || isFamilyMember(existing().familyEmails)
           ))
         );
-        allow list: if isBootstrappedAdmin() || (
+        allow list: if isStaff() || (
           isSignedIn() && (
             existing().clientUid == request.auth.uid
             || existing().assignedWorkerId == request.auth.uid
@@ -659,8 +650,9 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/careCases/$(caseId)).data.status == 'active'
           && incoming().clientUid == get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid
           && incoming().assignedWorkerId == get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId
+          && incoming().familyEmails == get(/databases/$(database)/documents/careCases/$(caseId)).data.familyEmails
           && (
-            isAdmin() ||
+            isStaff() ||
             (incoming().workerUid == request.auth.uid
               && get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid)
           );
@@ -674,22 +666,22 @@ service cloud.firestore {
           && incoming().workerUid == existing().workerUid
           && incoming().createdAt == existing().createdAt
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
           );
-        allow delete: if isAdmin() && isValidId(caseId) && isValidId(logId);
+        allow delete: if isStaff() && isValidId(caseId) && isValidId(logId);
       }
 
       match /dailyReports/{reportId} {
         allow get: if isValidId(caseId) && isValidId(reportId) && (
-          isAdmin() ||
+          isStaff() ||
           (isSignedIn() && (
             existing().clientUid == request.auth.uid
             || existing().assignedWorkerId == request.auth.uid
             || isFamilyMember(existing().familyEmails)
           ))
         );
-        allow list: if isBootstrappedAdmin() || (
+        allow list: if isStaff() || (
           isSignedIn() && (
             existing().clientUid == request.auth.uid
             || existing().assignedWorkerId == request.auth.uid
@@ -706,8 +698,9 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/careCases/$(caseId)).data.status == 'active'
           && incoming().clientUid == get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid
           && incoming().assignedWorkerId == get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId
+          && incoming().familyEmails == get(/databases/$(database)/documents/careCases/$(caseId)).data.familyEmails
           && (
-            isAdmin() ||
+            isStaff() ||
             (incoming().workerUid == request.auth.uid
               && get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid)
           );
@@ -721,10 +714,10 @@ service cloud.firestore {
           && incoming().workerUid == existing().workerUid
           && incoming().createdAt == existing().createdAt
           && (
-            isAdmin() ||
+            isStaff() ||
             (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
           );
-        allow delete: if isAdmin() && isValidId(caseId) && isValidId(reportId);
+        allow delete: if isStaff() && isValidId(caseId) && isValidId(reportId);
       }
     }
   }

@@ -18,7 +18,10 @@ import {
   HourlyLog,
   OVERALL_CONDITION_LABELS,
   PATIENT_CATEGORY_LABELS,
+  REQUEST_STATUS_LABELS,
   SHIFT_TYPE_LABELS,
+  STAFF_ROLE_LABELS,
+  StaffRole,
   WorkerApplication,
   WorkerPrivateKyc,
   WorkerProfile,
@@ -28,6 +31,7 @@ import {
   assignWorkerAndLaunchCase,
   getCareRequestPrivateContact,
   getWorkerPrivateKyc,
+  sendBackRequest,
   subscribeAllCareCasesAdmin,
   subscribeAllCareRequestsAdmin,
   subscribeAllWorkersAdmin,
@@ -36,15 +40,18 @@ import {
   subscribeRequestApplicationsAdmin,
   updateCaseStatus,
 } from '../services/careService';
+import { TeamRolesPanel } from './TeamRolesPanel';
 
 interface AdminPanelProps {
   user: User | null;
   isAdmin: boolean;
+  staffRole: StaffRole | null;
   onSignIn: () => void;
 }
 
-export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn }) => {
-  const [tab, setTab] = useState<'workers' | 'requests' | 'cases'>('workers');
+export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole, onSignIn }) => {
+  const [tab, setTab] = useState<'workers' | 'requests' | 'cases' | 'team'>('workers');
+  const isSuperAdmin = staffRole === 'super_admin';
 
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [requests, setRequests] = useState<CareRequest[]>([]);
@@ -79,7 +86,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
 
   useEffect(() => {
     if (!user || !isAdmin) return;
-    const openReqs = requests.filter((r) => r.status === 'open');
+    const openReqs = requests.filter(
+      (r) => r.status === 'open' || r.status === 'pending_approval'
+    );
     const unsubs = openReqs.map((r) =>
       subscribeRequestApplicationsAdmin(r.id, (apps) => {
         setAppsByReq((prev) => ({ ...prev, [r.id]: apps }));
@@ -125,6 +134,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
     [requests]
   );
 
+  const pendingApprovalCount = useMemo(
+    () => requests.filter((r) => r.status === 'pending_approval').length,
+    [requests]
+  );
+
+  // Requests waiting for approval first, then open ones, then the rest.
+  const sortedRequests = useMemo(() => {
+    const rank = (r: CareRequest) =>
+      r.status === 'pending_approval' ? 0 : r.status === 'open' ? 1 : 2;
+    return [...requests].sort((a, b) => rank(a) - rank(b));
+  }, [requests]);
+
   const activeCasesCount = useMemo(
     () => cases.filter((c) => c.status === 'active').length,
     [cases]
@@ -135,7 +156,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
       if (workerStatusFilter !== 'all' && w.verificationStatus !== workerStatusFilter) return false;
       if (workerQuery.trim()) {
         const q = workerQuery.toLowerCase();
-        const hay = `${w.fullName} ${w.specialty} ${w.bmdcOrCertNo} ${w.serviceAreas.join(' ')}`.toLowerCase();
+        const hay = `${w.fullName} ${w.specialty} ${w.licenseOrCertNo} ${w.serviceAreas.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -154,8 +175,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
 
   const handleAssignCase = async (req: CareRequest, workerId: string, applicationId?: string) => {
     const worker = verifiedWorkers.find((w) => w.uid === workerId);
-    if (!worker) return;
-    const pName = patientNameForReq[req.id]?.trim() || `${req.clientFirstName}'s Family Member`;
+    if (!worker) {
+      setDispatchNotice('That worker is not verified (or was suspended). Choose another worker.');
+      return;
+    }
+    const pName =
+      patientNameForReq[req.id]?.trim() ||
+      req.patientName ||
+      `${req.clientFirstName}'s Family Member`;
     await assignWorkerAndLaunchCase({
       request: req,
       worker,
@@ -163,6 +190,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
       applicationId,
     });
     setDispatchNotice(`Assigned ${worker.fullName} to ${pName} and activated live Family Monitor.`);
+  };
+
+  const handleSendBack = async (req: CareRequest) => {
+    await sendBackRequest(req);
+    setDispatchNotice(`Request from ${req.clientFirstName} is open again for another worker.`);
   };
 
   if (!user) {
@@ -195,12 +227,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
         <div className="bg-white border border-[#DCE6F7] rounded-xl p-10">
           <ShieldCheck className="w-8 h-8 text-slate-400 mx-auto mb-4" />
           <h1 className="font-display text-xl font-bold text-slate-900">
-            Agency Owner Access Only
+            Carepoint Staff Only
           </h1>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-            Signed in as <span className="font-mono">{user.email}</span>. This panel is restricted
-            to the ShebaCare BD Super Admin account. Use Client Care, Family Monitor, or Worker
-            Portal from the top bar.
+            Signed in as <span className="font-mono">{user.email}</span>. This panel is for
+            Carepoint staff. If you were just given a role, sign out and sign in again.
           </p>
         </div>
       </div>
@@ -211,13 +242,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
     <div className="max-w-[1320px] mx-auto px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#DCE6F7] pb-6">
         <div>
-          <p className="text-xs font-medium text-[#1E50C8]">Super Admin — Business Owner</p>
+          <p className="text-xs font-medium text-[#1E50C8]">
+            {staffRole ? STAFF_ROLE_LABELS[staffRole] : 'Staff'} — Carepoint Operations
+          </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-1">
             Agency Operations, Verification &amp; Dispatch
           </h1>
         </div>
 
-        <div className="inline-flex items-center p-1 bg-slate-100 border border-[#DCE6F7] rounded-lg self-start">
+        <div className="inline-flex items-center p-1 bg-slate-100 border border-[#DCE6F7] rounded-lg self-start max-w-full overflow-x-auto">
           <button
             type="button"
             onClick={() => setTab('workers')}
@@ -251,6 +284,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
           >
             Active Cases &amp; Reports ({cases.length})
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setTab('team')}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                tab === 'team'
+                  ? 'bg-white text-slate-900 border border-[#DCE6F7]'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Team &amp; Roles
+            </button>
+          )}
         </div>
       </div>
 
@@ -273,6 +319,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
           <p className="font-mono text-2xl font-bold text-sky-300 tabular-nums mt-1">
             {openRequestsCount}
           </p>
+          {pendingApprovalCount > 0 && (
+            <p className="text-xs font-mono text-amber-300 mt-1">
+              {pendingApprovalCount} waiting for approval
+            </p>
+          )}
         </div>
         <div className="p-6">
           <p className="text-xs font-mono text-blue-200/70">Active Care Cases</p>
@@ -345,7 +396,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
                             {w.workerType === 'nurse' ? 'Registered Nurse' : 'Caregiver'}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono">Cert: {w.bmdcOrCertNo}</span>
+                          <span className="font-mono">Cert: {w.licenseOrCertNo}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">{w.experienceYears} yrs</span>
                           <span aria-hidden="true">·</span>
@@ -443,9 +494,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
               No client requests submitted yet.
             </div>
           ) : (
-            requests.map((req) => {
+            sortedRequests.map((req) => {
               const contact = reqContactMap[req.id];
               const apps = appsByReq[req.id] || [];
+              const chosenApp = apps.find((a) => a.workerUid === req.assignedWorkerId);
+              const chosenWorker = verifiedWorkers.find((w) => w.uid === req.assignedWorkerId);
               return (
                 <div
                   key={req.id}
@@ -481,8 +534,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
                         <Eye className="w-3.5 h-3.5" />
                         View Private Contact
                       </button>
-                      <span className="text-xs font-semibold px-2.5 py-1 rounded border bg-slate-50 border-[#DCE6F7] capitalize">
-                        {req.status}
+                      <span
+                        className={`text-xs font-semibold px-2.5 py-1 rounded border ${
+                          req.status === 'pending_approval'
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-slate-50 border-[#DCE6F7]'
+                        }`}
+                      >
+                        {REQUEST_STATUS_LABELS[req.status]}
                       </span>
                     </div>
                   </div>
@@ -502,6 +561,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
                         <span className="font-mono text-slate-900">
                           {contact.familyEmails.join(', ') || 'Owner only'}
                         </span>
+                      </div>
+                      {contact.doctorContact && (
+                        <div className="sm:col-span-3">
+                          <span className="text-slate-500 block">Attending Doctor</span>
+                          <span className="text-slate-900">{contact.doctorContact}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {req.status === 'pending_approval' && (
+                    <div className="pt-4 border-t border-slate-100 space-y-3">
+                      <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950 space-y-1">
+                        <p>
+                          Client chose{' '}
+                          <span className="font-semibold">
+                            {chosenWorker?.fullName || chosenApp?.workerName || 'a worker'}
+                          </span>{' '}
+                          for patient <span className="font-semibold">{req.patientName}</span>.
+                        </p>
+                        {!chosenWorker && (
+                          <p className="text-red-700">
+                            This worker is no longer verified. Send the request back so the client
+                            can choose again.
+                          </p>
+                        )}
+                        <p>Call the family to confirm the details, then approve to start the care.</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2.5">
+                        <button
+                          type="button"
+                          disabled={!chosenWorker}
+                          onClick={() =>
+                            handleAssignCase(req, req.assignedWorkerId, chosenApp?.id)
+                          }
+                          className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] disabled:opacity-40 rounded-lg"
+                        >
+                          Approve &amp; Start Care
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendBack(req)}
+                          className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                        >
+                          Send Back to Client
+                        </button>
                       </div>
                     </div>
                   )}
@@ -706,6 +811,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
           </div>
         </div>
       )}
+
+      {/* TAB 4: Team & Roles (super admin only) */}
+      {tab === 'team' && isSuperAdmin && <TeamRolesPanel user={user} />}
     </div>
   );
 };
