@@ -15,7 +15,7 @@ export const DIRTY_DOZEN_PAYLOADS = [
       workerType: 'nurse',
       specialty: 'ICU',
       experienceYears: 5,
-      bmdcOrCertNo: 'BNMC-999',
+      licenseOrCertNo: 'BNMC-999',
       serviceAreas: ['Gulshan'],
       shiftTypes: ['12h_day'],
       dailyRateBdt: 2500,

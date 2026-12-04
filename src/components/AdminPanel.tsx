@@ -135,7 +135,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
       if (workerStatusFilter !== 'all' && w.verificationStatus !== workerStatusFilter) return false;
       if (workerQuery.trim()) {
         const q = workerQuery.toLowerCase();
-        const hay = `${w.fullName} ${w.specialty} ${w.bmdcOrCertNo} ${w.serviceAreas.join(' ')}`.toLowerCase();
+        const hay = `${w.fullName} ${w.specialty} ${w.licenseOrCertNo} ${w.serviceAreas.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -199,7 +199,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
           </h1>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
             Signed in as <span className="font-mono">{user.email}</span>. This panel is restricted
-            to the ShebaCare BD Super Admin account. Use Client Care, Family Monitor, or Worker
+            to the Carepoint Super Admin account. Use Client Care, Family Monitor, or Worker
             Portal from the top bar.
           </p>
         </div>
@@ -345,7 +345,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, onSignIn 
                             {w.workerType === 'nurse' ? 'Registered Nurse' : 'Caregiver'}
                           </span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono">Cert: {w.bmdcOrCertNo}</span>
+                          <span className="font-mono">Cert: {w.licenseOrCertNo}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">{w.experienceYears} yrs</span>
                           <span aria-hidden="true">·</span>

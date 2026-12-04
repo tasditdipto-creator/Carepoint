@@ -290,7 +290,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
   const handleDownloadSummary = () => {
     if (!activeCase) return;
     const lines: string[] = [
-      'SHEBACARE BD — FAMILY CLINICAL CARE SUMMARY',
+      'CAREPOINT — FAMILY CLINICAL CARE SUMMARY',
       '===========================================',
       `Patient: ${activeCase.patientName} (${activeCase.patientAgeLabel})`,
       `Category: ${PATIENT_CATEGORY_LABELS[activeCase.patientCategory]}`,
@@ -345,7 +345,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     const link = document.createElement('a');
     link.href = url;
     const safeName = activeCase.patientName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    link.download = `shebacare-${safeName}-report-${selectedDateFilter}.txt`;
+    link.download = `carepoint-${safeName}-report-${selectedDateFilter}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

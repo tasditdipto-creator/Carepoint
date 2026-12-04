@@ -1,4 +1,4 @@
-# ShebaCare BD Security Specification (Phase 0)
+# Carepoint Security Specification (Phase 0)
 
 ## 1. Data Invariants
 1. **Self-Assigned Privilege Prevention**: A user registering a `workers/{workerId}` profile MUST set `verificationStatus == 'pending'` and `uid == request.auth.uid`. Only an agency Super Admin (`isAdmin()`) can transition `verificationStatus` to `'verified'` or `'suspended'`.

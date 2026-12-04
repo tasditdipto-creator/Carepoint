@@ -156,7 +156,7 @@ export async function upsertWorkerProfile(params: {
   workerType: WorkerType;
   specialty: string;
   experienceYears: number;
-  bmdcOrCertNo: string;
+  licenseOrCertNo: string;
   serviceAreas: string[];
   shiftTypes: ShiftType[];
   dailyRateBdt: number;
@@ -184,7 +184,7 @@ export async function upsertWorkerProfile(params: {
         workerType: params.workerType,
         specialty: clampStr(params.specialty, 120),
         experienceYears: clampNum(params.experienceYears, 0, 60),
-        bmdcOrCertNo: clampStr(params.bmdcOrCertNo, 60),
+        licenseOrCertNo: clampStr(params.licenseOrCertNo, 60),
         serviceAreas: areas.length > 0 ? areas : ['Gulshan, Dhaka'],
         shiftTypes: shifts.length > 0 ? shifts : ['12h_day'],
         dailyRateBdt: clampNum(params.dailyRateBdt, 300, 50000),
@@ -209,7 +209,7 @@ export async function upsertWorkerProfile(params: {
         workerType: params.workerType,
         specialty: clampStr(params.specialty, 120),
         experienceYears: clampNum(params.experienceYears, 0, 60),
-        bmdcOrCertNo: clampStr(params.bmdcOrCertNo, 60),
+        licenseOrCertNo: clampStr(params.licenseOrCertNo, 60),
         serviceAreas: areas.length > 0 ? areas : ['Gulshan, Dhaka'],
         shiftTypes: shifts.length > 0 ? shifts : ['12h_day'],
         dailyRateBdt: clampNum(params.dailyRateBdt, 300, 50000),

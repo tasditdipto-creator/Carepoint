@@ -63,7 +63,7 @@ export interface WorkerProfile {
   workerType: WorkerType;
   specialty: string;
   experienceYears: number;
-  bmdcOrCertNo: string;
+  licenseOrCertNo: string;
   serviceAreas: string[];
   shiftTypes: ShiftType[];
   dailyRateBdt: number;

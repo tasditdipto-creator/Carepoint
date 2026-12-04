@@ -84,7 +84,7 @@ async function startServer() {
         contents: `Provide practical daily doctor-style home care and nutrition guidance for an aging parent in Bangladesh based on these details:\n\n${promptParts}`,
         config: {
           systemInstruction: [
-            'You are an experienced, compassionate Bangladeshi family physician and geriatric home-care advisor for ShebaCare BD.',
+            'You are an experienced, compassionate Bangladeshi family physician and geriatric home-care advisor for Carepoint.',
             'Advise adult children and home caregivers on: (1) What the parent should do daily (safe rest, gentle mobility, hydration reminders, vitals checks, medicine timing adherence), (2) What the parent should eat and drink using accessible, familiar Bangladeshi home foods (such as soft khichuri, moong dal, boiled egg, steamed rui/katla fish, laushak/palong shak, oats, plain tok doi, soups, and oral hydration when appropriate), (3) Foods or habits to limit/avoid, and (4) Red-flag warning signs requiring immediate in-person physician or emergency hospital care in Bangladesh.',
             'Safety rules: Never prescribe specific prescription drug dosages or replace a licensed BMDC doctor. Keep each bullet concise, clear, and actionable for caregivers and families.',
           ].join(' '),
@@ -221,7 +221,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ShebaCare BD server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Carepoint server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

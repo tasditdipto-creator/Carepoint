@@ -27,7 +27,7 @@ const PORTAL_NAV_ITEMS: { id: PanelId; label: string }[] = [
   { id: 'admin', label: 'Super Admin' },
 ];
 
-function ShebaCareApp() {
+function CarepointApp() {
   const [activePanel, setActivePanel] = useState<PanelId>('general');
   const [activeLandingMenu, setActiveLandingMenu] = useState<LandingSectionId>('home');
   const [user, setUser] = useState<User | null>(null);
@@ -114,7 +114,7 @@ function ShebaCareApp() {
             onClick={() => handleLandingMenuClick('home')}
             className="font-display text-[22px] font-bold tracking-tight text-[#0B1F52] whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E50C8]"
           >
-            ShebaCare BD
+            Carepoint
           </button>
 
           {/* Zone 2: Landing page menu strictly Home, Services, About Us, Media (portal nav when inside operational panels) */}
@@ -276,7 +276,7 @@ function ShebaCareApp() {
         <div className="max-w-[1320px] mx-auto px-6 space-y-6">
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
             <div>
-              <span className="font-display font-bold text-white text-lg">ShebaCare BD</span>
+              <span className="font-display font-bold text-white text-lg">Carepoint</span>
               <p className="text-xs text-blue-200/80 mt-1">
                 Care Today. Healthier Tomorrow · Elder, Child &amp; Home Nursing Across Bangladesh
               </p>
@@ -311,8 +311,8 @@ function ShebaCareApp() {
             </div>
           </div>
           <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-blue-200/65">
-            <span>© {new Date().getFullYear()} ShebaCare BD. All rights reserved.</span>
-            <span>NID &amp; BMDC Screened Caregiving · Dhaka, Chattogram, Sylhet &amp; Nationwide</span>
+            <span>© {new Date().getFullYear()} Carepoint. All rights reserved.</span>
+            <span>NID &amp; BNMC Screened Caregiving · Dhaka, Chattogram, Sylhet &amp; Nationwide</span>
           </div>
         </div>
       </footer>
@@ -323,7 +323,7 @@ function ShebaCareApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <ShebaCareApp />
+      <CarepointApp />
     </ErrorBoundary>
   );
 }

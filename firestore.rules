@@ -86,13 +86,13 @@ service cloud.firestore {
     function isValidWorkerProfile(data) {
       return data.keys().hasAll([
           'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
-          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
           'languages', 'bio', 'verificationStatus', 'availableForWork',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'uid', 'fullName', 'workerType', 'specialty', 'experienceYears',
-          'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+          'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
           'languages', 'bio', 'verificationStatus', 'availableForWork',
           'createdAt', 'updatedAt'
         ])
@@ -101,7 +101,7 @@ service cloud.firestore {
         && data.workerType in ['nurse', 'caregiver']
         && data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120
         && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
-        && data.bmdcOrCertNo is string && data.bmdcOrCertNo.size() >= 2 && data.bmdcOrCertNo.size() <= 60
+        && data.licenseOrCertNo is string && data.licenseOrCertNo.size() >= 2 && data.licenseOrCertNo.size() <= 60
         && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 8
         && data.serviceAreas[0] is string && data.serviceAreas[0].size() >= 2 && data.serviceAreas[0].size() <= 60
         && data.shiftTypes is list && data.shiftTypes.size() >= 1 && data.shiftTypes.size() <= 4
@@ -389,7 +389,7 @@ service cloud.firestore {
             && incoming().verificationStatus == existing().verificationStatus
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'workerType', 'specialty', 'experienceYears',
-              'bmdcOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
+              'licenseOrCertNo', 'serviceAreas', 'shiftTypes', 'dailyRateBdt',
               'languages', 'bio', 'availableForWork', 'updatedAt'
             ]))
         );
