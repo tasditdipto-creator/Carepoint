@@ -12,7 +12,7 @@ import {
   writeBatch,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, handleListenError, OperationType } from '../firebase';
 import {
   CareCase,
   CareCasePrivateDetails,
@@ -102,7 +102,7 @@ export function subscribeVerifiedWorkers(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -118,7 +118,7 @@ export function subscribeAllWorkersAdmin(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -136,7 +136,7 @@ export function subscribeMyWorkerProfile(
         onData({ id: snap.id, ...(snap.data() as Omit<WorkerProfile, 'id'>) });
       }
     },
-    (err) => handleFirestoreError(err, OperationType.GET, path)
+    (err) => handleListenError(err, OperationType.GET, path)
   );
 }
 
@@ -320,7 +320,7 @@ export function subscribeOpenCareRequests(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -338,7 +338,7 @@ export function subscribeMyCareRequests(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -354,7 +354,7 @@ export function subscribeAllCareRequestsAdmin(
         .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -410,7 +410,7 @@ export function subscribeRequestApplicationsForClient(
       }));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -428,7 +428,7 @@ export function subscribeRequestApplicationsAdmin(
       }));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -546,7 +546,7 @@ export function subscribeFamilyCareCases(
       );
       emitMerged();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 
   let unsub2: Unsubscribe = () => {};
@@ -561,7 +561,7 @@ export function subscribeFamilyCareCases(
         );
         emitMerged();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, path)
+      (err) => handleListenError(err, OperationType.LIST, path)
     );
   }
 
@@ -585,7 +585,7 @@ export function subscribeWorkerCareCases(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -601,7 +601,7 @@ export function subscribeAllCareCasesAdmin(
         .sort((a, b) => (b.updatedAt?.toMillis?.() ?? 0) - (a.updatedAt?.toMillis?.() ?? 0));
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -775,7 +775,7 @@ export function subscribeCaseHourlyLogs(
         });
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
 
@@ -810,6 +810,6 @@ export function subscribeCaseDailyReports(
         });
       onData(items);
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, path)
+    (err) => handleListenError(err, OperationType.LIST, path)
   );
 }
