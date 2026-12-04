@@ -200,6 +200,13 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
           dietaryPreference: aiDietaryPref,
         }),
       });
+      // Until the server is switched on (Firebase Blaze plan), /api isn't available on the live site.
+      const isJson = (response.headers.get('content-type') || '').includes('application/json');
+      if (!isJson || response.status === 404) {
+        throw new Error(
+          'The AI Care Assistant is coming soon. Your nurse or caregiver and Carepoint\'s care team can help in the meantime.'
+        );
+      }
       const payload = (await response.json()) as Partial<DoctorAdviceResult> & { error?: string };
       if (!response.ok) {
         throw new Error(payload.error || 'Unable to reach AI Parent Doctor service.');

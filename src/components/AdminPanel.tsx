@@ -231,7 +231,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
           </h1>
           <p className="text-sm text-slate-600 mt-2 leading-relaxed">
             Signed in as <span className="font-mono">{user.email}</span>. This panel is for
-            Carepoint staff. If you were just given a role, sign out and sign in again.
+            Carepoint staff. If the super admin invited you, make sure you signed in with the
+            same Google email they invited.
           </p>
         </div>
       </div>

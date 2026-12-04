@@ -31,15 +31,30 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Staff roles are Firebase Auth custom claims set only by the server
-    // (server/admin.ts). No email addresses are written in these rules.
-    function isSuperAdmin() {
-      return isSignedIn() && request.auth.token.get('role', '') == 'super_admin';
+    // Staff roles live in staff/{uid} documents (works on the free Spark plan; no server needed).
+    // Only the super admin adds people (by invite), changes roles or removes staff.
+    // The first super admin is added once by hand in the Firebase console.
+    // No email addresses are written in these rules.
+    function isStaff() {
+      return isSignedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
     }
 
-    function isStaff() {
-      return isSignedIn()
-        && request.auth.token.get('role', '') in ['super_admin', 'care_manager', 'nurse_supervisor', 'finance'];
+    function isSuperAdmin() {
+      return isStaff()
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'super_admin';
+    }
+
+    function isStaffRole(role) {
+      return role in ['super_admin', 'care_manager', 'nurse_supervisor', 'finance'];
+    }
+
+    function isValidEmailId(email) {
+      return email is string && email.size() >= 5 && email.size() <= 160
+        && email == email.lower() && email.matches('^[^/@\\s]+@[^/@\\s]+$');
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
     }
 
     function isValidEmailList(arr) {
@@ -57,6 +72,25 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints ---
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidEmailId(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isStaffRole(data.role)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'role', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'invitedBy', 'createdAt'])
+        && isValidEmailId(data.email)
+        && isStaffRole(data.role)
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp;
+    }
+
     function isValidUserAccount(data) {
       return data.keys().hasAll(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
@@ -287,11 +321,45 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // --- 1. Staff directory (written only by the server with the Admin SDK) ---
+    // --- 1. Staff (roles) and staff invites ---
     match /staff/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
       allow list: if isSuperAdmin();
-      allow write: if false;
+      // A person accepts their own invite: same verified email, same role as the invite.
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidStaffMember(incoming())
+        && incoming().uid == userId
+        && incoming().email == myEmail()
+        && exists(/databases/$(database)/documents/staffInvites/$(myEmail()))
+        && incoming().role == get(/databases/$(database)/documents/staffInvites/$(myEmail())).data.role
+        && incoming().updatedAt == request.time;
+      // The super admin changes someone else's role (never their own).
+      allow update: if isSuperAdmin()
+        && isValidId(userId)
+        && !isOwner(userId)
+        && isValidStaffMember(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      // The super admin removes someone else (never themselves).
+      allow delete: if isSuperAdmin() && isValidId(userId) && !isOwner(userId);
+    }
+
+    match /staffInvites/{email} {
+      allow get: if isValidEmailId(email)
+        && (isSuperAdmin() || (isVerifiedUser() && myEmail() == email));
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidEmailId(email)
+        && isValidStaffInvite(incoming())
+        && incoming().email == email
+        && incoming().invitedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      // Cancelled by the super admin, or removed by the invited person when they accept it.
+      allow delete: if isValidEmailId(email)
+        && (isSuperAdmin() || (isVerifiedUser() && myEmail() == email));
     }
 
     // --- 2. Users (Minimal account + Private PII subcollection) ---

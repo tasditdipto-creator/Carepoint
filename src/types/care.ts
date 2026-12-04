@@ -12,9 +12,9 @@ export type ConditionFlag = 'normal' | 'attention' | 'urgent';
 export type OverallCondition = 'stable' | 'improving' | 'needs_review' | 'critical';
 
 /**
- * Carepoint staff roles. They are stored as a Firebase Auth custom claim (`role`)
- * and can only be set by the server (see server.ts → /api/auth/bootstrap and /api/staff/role).
- * The first super admin comes from the server setting SUPER_ADMIN_EMAIL — never from code.
+ * Carepoint staff roles, stored in `staff/{uid}` documents (works on the free Firebase plan).
+ * The super admin invites people by email (`staffInvites/{email}`); the invite becomes a staff
+ * document when that person signs in. The first super admin is added once in the Firebase console.
  */
 export type StaffRole = 'super_admin' | 'care_manager' | 'nurse_supervisor' | 'finance';
 
@@ -34,6 +34,14 @@ export interface StaffMember {
   displayName: string;
   role: StaffRole;
   updatedAt: Timestamp;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  role: StaffRole;
+  invitedBy: string;
+  createdAt: Timestamp;
 }
 
 export const REQUEST_STATUS_LABELS: Record<RequestStatus, string> = {

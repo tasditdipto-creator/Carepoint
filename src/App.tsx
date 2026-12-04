@@ -5,7 +5,7 @@ import { AlertTriangle, X } from 'lucide-react';
 import { auth, DATA_ERROR_EVENT, firebaseConfigured, googleProvider, reportDataError } from './firebase';
 import { PanelId, StaffRole } from './types/care';
 import { ensureUserAccount, subscribeMyWorkerProfile } from './services/careService';
-import { resolveStaffRole } from './services/roles';
+import { resolveStaffRole, subscribeMyStaffRole } from './services/roles';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GeneralPanel } from './components/GeneralPanel';
 
@@ -70,6 +70,12 @@ function CarepointApp() {
     });
     return () => unsub();
   }, []);
+
+  // Keep the staff role up to date (e.g. if the super admin changes or removes it).
+  useEffect(() => {
+    if (!user || !authReady) return;
+    return subscribeMyStaffRole(user.uid, setStaffRole);
+  }, [user, authReady]);
 
   // Know whether the signed-in person has a nurse/caregiver profile (for the menu label).
   useEffect(() => {

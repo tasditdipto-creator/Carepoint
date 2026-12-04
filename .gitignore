@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+# Public Firebase web settings for the live site (safe to commit; not secret)
+!.env.production
