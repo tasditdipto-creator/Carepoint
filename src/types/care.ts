@@ -255,6 +255,8 @@ export interface HourlyLog {
   moodMobility: string;
   notes: string;
   conditionFlag: ConditionFlag;
+  /** What the worker did this hour, e.g. "Breakfast assistance" (newer logs only). */
+  activity?: string;
   createdAt: Timestamp;
 }
 
@@ -273,5 +275,97 @@ export interface DailyReport {
   sleepAppetite: string;
   nextShiftNotes: string;
   doctorEscalation: boolean;
+  // Newer reports also have these (from the redesigned Worker Portal).
+  moodBehavior?: MoodBehavior;
+  foodWaterIntake?: IntakeLevel;
+  incident?: boolean;
+  incidentDetails?: string;
+  activities?: CareActivity[];
+  activitiesOther?: string;
   createdAt: Timestamp;
 }
+
+/**
+ * One shift's attendance: `careCases/{caseId}/attendance/{shiftDate}`.
+ * The worker checks in at the start of the shift and out at the end; times come from the server.
+ */
+export interface Attendance {
+  id: string;
+  caseId: string;
+  clientUid: string;
+  assignedWorkerId: string;
+  familyEmails: string[];
+  workerUid: string;
+  workerName: string;
+  /** Date the shift started (YYYY-MM-DD, Bangladesh time). Same as the document id. */
+  shiftDate: string;
+  checkInAt: Timestamp;
+  checkOutAt: Timestamp | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export type MoodBehavior =
+  | 'calm'
+  | 'happy'
+  | 'anxious'
+  | 'confused'
+  | 'agitated'
+  | 'sad'
+  | 'sleepy';
+
+export const MOOD_BEHAVIOR_LABELS: Record<MoodBehavior, string> = {
+  calm: 'Calm and relaxed',
+  happy: 'Happy and cheerful',
+  anxious: 'Anxious or worried',
+  confused: 'Confused',
+  agitated: 'Irritable or agitated',
+  sad: 'Low or sad',
+  sleepy: 'Sleepy or tired',
+};
+
+export type IntakeLevel = 'good' | 'fair' | 'poor' | 'refused';
+
+export const INTAKE_LABELS: Record<IntakeLevel, string> = {
+  good: 'Good: ate and drank well',
+  fair: 'Fair: about half',
+  poor: 'Poor: very little',
+  refused: 'Refused food or water',
+};
+
+export type CareActivity =
+  | 'medication'
+  | 'mobility'
+  | 'hygiene'
+  | 'meals'
+  | 'exercise'
+  | 'companionship'
+  | 'health_check'
+  | 'other';
+
+export const CARE_ACTIVITY_LABELS: Record<CareActivity, string> = {
+  medication: 'Medication',
+  mobility: 'Mobility support',
+  hygiene: 'Hygiene (bath, toilet, changing)',
+  meals: 'Meals and feeding',
+  exercise: 'Exercise or walk',
+  companionship: 'Companionship',
+  health_check: 'Health check (vitals)',
+  other: 'Other',
+};
+
+/** Quick-tap suggestions for "What did you do this hour?". */
+export const HOURLY_ACTIVITY_SUGGESTIONS = [
+  'Breakfast assistance',
+  'Medication given',
+  'Morning walk',
+  'Bathing and hygiene',
+  'Toilet or diaper change',
+  'Health check',
+  'Exercise or physiotherapy',
+  'Lunch assistance',
+  'Rest or nap',
+  'Companionship and talk',
+  'Dinner assistance',
+  'Sleeping',
+];

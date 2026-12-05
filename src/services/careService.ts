@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, handleListenError, OperationType } from '../firebase';
 import {
+  CareActivity,
   CareCase,
   CareCasePrivateDetails,
   CareRequest,
@@ -24,6 +25,8 @@ import {
   ConditionFlag,
   DailyReport,
   HourlyLog,
+  IntakeLevel,
+  MoodBehavior,
   OverallCondition,
   PanelId,
   PatientCategory,
@@ -736,6 +739,13 @@ export async function syncCaseFamilyEmails(
       batch.update(d.ref, { familyEmails: emails });
     });
 
+    const attendanceSnap = await getDocs(
+      query(collection(db, 'careCases', careCase.id, 'attendance'), where('clientUid', '==', careCase.clientUid))
+    );
+    attendanceSnap.docs.forEach((d) => {
+      batch.update(d.ref, { familyEmails: emails });
+    });
+
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -758,8 +768,13 @@ export async function createHourlyLog(params: {
   moodMobility: string;
   notes: string;
   conditionFlag: ConditionFlag;
+  /** What the worker did this hour (short title shown to the family). */
+  activity?: string;
 }): Promise<void> {
   const logId = createDocId('hlog');
+  // 0 means "not measured this hour".
+  const vital = (value: number, min: number, max: number) =>
+    !value || !Number.isFinite(value) ? 0 : clampNum(value, min, max);
   const path = `careCases/${params.careCase.id}/hourlyLogs/${logId}`;
   try {
     await setDoc(doc(db, 'careCases', params.careCase.id, 'hourlyLogs', logId), {
@@ -772,15 +787,16 @@ export async function createHourlyLog(params: {
       logDate: clampStr(params.logDate, 10),
       hourSlot: clampStr(params.hourSlot, 20),
       bloodPressure: clampStr(params.bloodPressure, 24),
-      pulseBpm: clampNum(params.pulseBpm, 20, 250),
-      tempF: clampNum(params.tempF, 90, 112),
-      spo2: clampNum(params.spo2, 50, 100),
+      pulseBpm: vital(params.pulseBpm, 20, 250),
+      tempF: vital(params.tempF, 90, 112),
+      spo2: vital(params.spo2, 50, 100),
       bloodSugarMmol: clampStr(params.bloodSugarMmol, 20),
       medicationGiven: clampStr(params.medicationGiven, 200),
       mealHydration: clampStr(params.mealHydration, 200),
       moodMobility: clampStr(params.moodMobility, 140),
       notes: clampStr(params.notes, 500),
       conditionFlag: params.conditionFlag,
+      activity: clampStr(params.activity ?? '', 60),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
@@ -799,6 +815,12 @@ export async function createDailyReport(params: {
   sleepAppetite: string;
   nextShiftNotes: string;
   doctorEscalation: boolean;
+  moodBehavior: MoodBehavior;
+  foodWaterIntake: IntakeLevel;
+  incident: boolean;
+  incidentDetails: string;
+  activities: CareActivity[];
+  activitiesOther: string;
 }): Promise<void> {
   const reportId = createDocId('rep');
   const path = `careCases/${params.careCase.id}/dailyReports/${reportId}`;
@@ -817,6 +839,12 @@ export async function createDailyReport(params: {
       sleepAppetite: clampStr(params.sleepAppetite, 300),
       nextShiftNotes: clampStr(params.nextShiftNotes, 400),
       doctorEscalation: Boolean(params.doctorEscalation),
+      moodBehavior: params.moodBehavior,
+      foodWaterIntake: params.foodWaterIntake,
+      incident: Boolean(params.incident),
+      incidentDetails: params.incident ? clampStr(params.incidentDetails, 400) : '',
+      activities: Array.from(new Set(params.activities)).slice(0, 8),
+      activitiesOther: clampStr(params.activitiesOther, 200),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
