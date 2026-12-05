@@ -28,6 +28,9 @@ The rules live in `firestore.rules`. Every item below is checked by an automated
 10. **Staff** (`staff/*`, `staffInvites/*`): only the super admin lists them, invites, changes roles or removes
     people; nobody can make themselves staff without an invite for their own verified email.
 11. **Valid ids**: 1–128 characters, letters, numbers, `_` and `-` only.
+12. **Worker invites** (`workerInvites/*`): only the super admin creates or lists them; the invited person
+    (same verified email) can read or delete only their own. An invite gives no data access and never
+    makes a worker verified: new profiles still start as `pending`.
 
 ## 3. Attack cases (all must be denied)
 1. Worker registers as already verified.

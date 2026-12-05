@@ -100,7 +100,11 @@ export const CaseFamilyAccess: React.FC<CaseFamilyAccessProps> = ({
             >
               <span className="text-xs font-mono text-slate-800 break-all">{em}</span>
               <span className="flex flex-wrap items-center gap-3">
-                <SendInviteButtons email={inviteFor(em)} compact />
+                {em === me ? (
+                  <span className="text-xs text-slate-500">You</span>
+                ) : (
+                  <SendInviteButtons email={inviteFor(em)} compact />
+                )}
                 {em !== me && (
                   <button
                     type="button"
