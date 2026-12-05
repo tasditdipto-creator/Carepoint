@@ -1,13 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { CheckCircle2, MailPlus, UserMinus, X } from 'lucide-react';
-import {
-  STAFF_ROLE_LABELS,
-  STAFF_ROLES,
-  StaffInvite,
-  StaffMember,
-  StaffRole,
-} from '../types/care';
+import { STAFF_ROLE_LABELS, STAFF_ROLES, StaffInvite, StaffMember, StaffRole } from '../types/care';
 import {
   cancelStaffInvite,
   changeStaffRole,
@@ -17,6 +11,8 @@ import {
   subscribeStaffInvites,
 } from '../services/roles';
 import { friendlyErrorMessage } from '../firebase';
+import { staffInviteEmail } from '../lib/inviteEmail';
+import { SendInviteButtons } from './SendInviteButtons';
 
 interface TeamRolesPanelProps {
   user: User;
@@ -31,6 +27,7 @@ export const TeamRolesPanel: React.FC<TeamRolesPanelProps> = ({ user }) => {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [justInvited, setJustInvited] = useState<{ email: string; role: StaffRole } | null>(null);
 
   useEffect(() => subscribeStaff(setStaff), []);
   useEffect(() => subscribeStaffInvites(setInvites), []);
@@ -39,6 +36,7 @@ export const TeamRolesPanel: React.FC<TeamRolesPanelProps> = ({ user }) => {
     setBusy(true);
     setNotice('');
     setError('');
+    setJustInvited(null);
     try {
       await action();
       setNotice(successMessage);
@@ -57,10 +55,15 @@ export const TeamRolesPanel: React.FC<TeamRolesPanelProps> = ({ user }) => {
       setError(`${clean} is already on the team. Change their role in the list below.`);
       return;
     }
+    if (invites.some((i) => i.email === clean)) {
+      setError(`${clean} is already invited. Use "Send invite on Gmail" in the list below.`);
+      return;
+    }
     void run(async () => {
       await inviteStaff(user.uid, clean, role);
       setEmail('');
-    }, `Invited ${clean} as ${STAFF_ROLE_LABELS[role]}. They get access the next time they sign in to Carepoint with that Google account.`);
+      setJustInvited({ email: clean, role });
+    }, `Invited ${clean} as ${STAFF_ROLE_LABELS[role]}. They get access when they sign in to Carepoint with that Google account.`);
   };
 
   return (
@@ -111,6 +114,17 @@ export const TeamRolesPanel: React.FC<TeamRolesPanelProps> = ({ user }) => {
             {notice}
           </p>
         )}
+        {justInvited && notice && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-700">Send them the invite email:</span>
+            <SendInviteButtons
+              email={staffInviteEmail({
+                to: justInvited.email,
+                roleLabel: STAFF_ROLE_LABELS[justInvited.role],
+              })}
+            />
+          </div>
+        )}
         {error && <p className="text-xs text-red-700">{error}</p>}
       </div>
 
@@ -120,22 +134,37 @@ export const TeamRolesPanel: React.FC<TeamRolesPanelProps> = ({ user }) => {
             Waiting to sign in ({invites.length})
           </p>
           {invites.map((inv) => (
-            <div key={inv.id} className="p-4 flex items-center justify-between gap-3">
+            <div
+              key={inv.id}
+              className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+            >
               <div>
                 <p className="text-sm font-mono text-slate-900">{inv.email}</p>
                 <p className="text-xs text-slate-600">{STAFF_ROLE_LABELS[inv.role]}</p>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(() => cancelStaffInvite(inv.email), `Invite for ${inv.email} cancelled.`)
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
-              >
-                <X className="w-3.5 h-3.5" />
-                Cancel invite
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <SendInviteButtons
+                  email={staffInviteEmail({
+                    to: inv.email,
+                    roleLabel: STAFF_ROLE_LABELS[inv.role],
+                  })}
+                  compact
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      () => cancelStaffInvite(inv.email),
+                      `Invite for ${inv.email} cancelled.`
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Cancel invite
+                </button>
+              </div>
             </div>
           ))}
         </div>

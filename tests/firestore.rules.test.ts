@@ -3,7 +3,7 @@
  * Run: npm run test:rules   (starts the Firestore emulator, then runs these tests)
  *
  * Covers the original 12 "dirty dozen" attacks from security_spec.md plus the
- * Phase 0 changes (staff roles, approval step, privacy fixes).
+ * Phase 0 changes (staff roles, approval step, privacy fixes) and Phase 1 invites.
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
@@ -448,5 +448,77 @@ describe('Privacy fixes (0.9 / 0.10)', () => {
   it('strangers cannot read a care case', async () => {
     await assertFails(getDoc(doc(strangerDb(), 'careCases', 'case_1')));
     await assertFails(getDoc(doc(db(null), 'careCases', 'case_1')));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Invites by email (workers and family)', () => {
+  const NURSE_EMAIL = 'nurse.new@example.com';
+  const nurseDb = () => db('nurse_new', VERIFIED(NURSE_EMAIL));
+  const workerInvite = (overrides: Record<string, unknown> = {}) => ({
+    email: NURSE_EMAIL,
+    fullName: 'Nasrin Sultana',
+    workerType: 'nurse',
+    invitedBy: SUPER,
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+  const seedWorkerInvite = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'workerInvites', NURSE_EMAIL), {
+        ...workerInvite(), createdAt: Timestamp.now(),
+      });
+    });
+
+  it('only the super admin can invite a nurse or caregiver', async () => {
+    await assertFails(setDoc(doc(managerDb(), 'workerInvites', NURSE_EMAIL), workerInvite({ invitedBy: MANAGER })));
+    await assertFails(setDoc(doc(strangerDb(), 'workerInvites', NURSE_EMAIL), workerInvite({ invitedBy: STRANGER })));
+    await assertSucceeds(setDoc(doc(superDb(), 'workerInvites', NURSE_EMAIL), workerInvite()));
+  });
+
+  it('a worker invite must have the right fields', async () => {
+    await assertFails(setDoc(doc(superDb(), 'workerInvites', NURSE_EMAIL), workerInvite({ workerType: 'doctor' })));
+    await assertFails(setDoc(doc(superDb(), 'workerInvites', NURSE_EMAIL), workerInvite({ verified: true })));
+    await assertFails(setDoc(doc(superDb(), 'workerInvites', NURSE_EMAIL), workerInvite({ email: 'other@example.com' })));
+    await assertFails(setDoc(doc(superDb(), 'workerInvites', 'Nurse.New@Example.com'), workerInvite({ email: 'Nurse.New@Example.com' })));
+  });
+
+  it('only the invited person (and the super admin) can see a worker invite', async () => {
+    await seedWorkerInvite();
+    await assertSucceeds(getDoc(doc(nurseDb(), 'workerInvites', NURSE_EMAIL)));
+    await assertSucceeds(getDocs(collection(superDb(), 'workerInvites')));
+    await assertFails(getDoc(doc(strangerDb(), 'workerInvites', NURSE_EMAIL)));
+    await assertFails(getDocs(collection(managerDb(), 'workerInvites')));
+    await assertFails(getDocs(collection(nurseDb(), 'workerInvites')));
+  });
+
+  it('an invited worker still starts as pending and cannot change the invite', async () => {
+    await seedWorkerInvite();
+    const me = nurseDb();
+    await assertFails(updateDoc(doc(me, 'workerInvites', NURSE_EMAIL), { workerType: 'caregiver' }));
+    await assertFails(setDoc(doc(me, 'workers', 'nurse_new'), {
+      ...workerProfile('nurse_new', 'verified'), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(me, 'workers', 'nurse_new'), {
+      ...workerProfile('nurse_new', 'pending'), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(deleteDoc(doc(me, 'workerInvites', NURSE_EMAIL)));
+  });
+
+  it('someone else cannot remove a worker invite', async () => {
+    await seedWorkerInvite();
+    await assertFails(deleteDoc(doc(strangerDb(), 'workerInvites', NURSE_EMAIL)));
+    await assertSucceeds(deleteDoc(doc(superDb(), 'workerInvites', NURSE_EMAIL)));
+  });
+
+  it('staff can add a family member to a case; the worker and strangers cannot', async () => {
+    const list = [FAMILY_EMAIL, 'brother@example.com'];
+    await assertFails(updateDoc(doc(workerDb(WORKER), 'careCases', 'case_1'), { familyEmails: list, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(strangerDb(), 'careCases', 'case_1'), { familyEmails: list, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(managerDb(), 'careCases', 'case_1'), { familyEmails: list, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(managerDb(), 'careCases', 'case_1', 'hourlyLogs', 'log_1'), { familyEmails: list }));
+    const brother = db('brother_1', VERIFIED('brother@example.com'));
+    await assertSucceeds(getDoc(doc(brother, 'careCases', 'case_1')));
+    await assertFails(getDoc(doc(brother, 'careCases', 'case_1', 'private', 'details')));
   });
 });
