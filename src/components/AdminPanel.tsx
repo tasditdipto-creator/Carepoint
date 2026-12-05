@@ -40,6 +40,7 @@ import {
   subscribeRequestApplicationsAdmin,
   updateCaseStatus,
 } from '../services/careService';
+import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
 import { TeamRolesPanel } from './TeamRolesPanel';
 
 interface AdminPanelProps {
@@ -516,13 +517,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
                         <span aria-hidden="true"> · </span>
                         {SHIFT_TYPE_LABELS[req.shiftType]}
                         <span aria-hidden="true"> · </span>
-                        <span className="font-mono tabular-nums">
-                          ৳{req.budgetBdt.toLocaleString()}/shift
-                        </span>
+                        <span className="font-mono tabular-nums">{formatRequestPrice(req)}</span>
                       </p>
                       <h3 className="text-base font-bold text-slate-900 mt-1">
                         Client: {req.clientFirstName}
                       </h3>
+                      <RequestPlanDetails req={req} className="mt-2" />
                       <p className="text-sm text-slate-700 mt-1">{req.careNeeds}</p>
                     </div>
 

@@ -159,12 +159,14 @@ service cloud.firestore {
           'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
           'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
           'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'patientName', 'status',
+          'careType', 'planDuration', 'startDate', 'caregiverPreference',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'clientUid', 'clientFirstName', 'patientCategory', 'patientAgeLabel',
           'careNeeds', 'requiredWorkerType', 'cityArea', 'shiftType',
           'budgetBdt', 'preferredWorkerId', 'assignedWorkerId', 'patientName', 'status',
+          'careType', 'planDuration', 'startDate', 'caregiverPreference',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.clientUid)
@@ -175,8 +177,14 @@ service cloud.firestore {
         && data.requiredWorkerType in ['nurse', 'caregiver', 'either']
         && data.cityArea is string && data.cityArea.size() >= 2 && data.cityArea.size() <= 100
         && data.shiftType in ['8h_day', '12h_day', '12h_night', '24h_live_in']
-        && data.budgetBdt is number && data.budgetBdt >= 300 && data.budgetBdt <= 50000
+        // 0 = price to be confirmed by Carepoint (booking form); otherwise the client's daily budget.
+        && data.budgetBdt is number && (data.budgetBdt == 0 || (data.budgetBdt >= 300 && data.budgetBdt <= 50000))
         && data.preferredWorkerId is string && data.preferredWorkerId.size() <= 128
+        // Booking-form details (empty when the request came from the older quick form).
+        && data.careType is string && data.careType.size() <= 40
+        && data.planDuration in ['', 'few_hours', 'daily', 'weekly', 'monthly']
+        && data.startDate is string && (data.startDate == '' || data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.caregiverPreference in ['any', 'female', 'male']
         && data.assignedWorkerId is string && data.assignedWorkerId.size() <= 128
         && data.patientName is string && data.patientName.size() <= 100
         && data.status in ['open', 'pending_approval', 'assigned', 'cancelled']
@@ -519,6 +527,7 @@ service cloud.firestore {
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'patientAgeLabel', 'careNeeds', 'requiredWorkerType', 'cityArea',
                   'shiftType', 'budgetBdt', 'preferredWorkerId', 'patientName',
+                  'careType', 'planDuration', 'startDate', 'caregiverPreference',
                   'assignedWorkerId', 'status', 'updatedAt'
                 ])) ||
               // Choose a verified worker. Care starts only after staff approval.

@@ -17,6 +17,8 @@ import {
   CareCase,
   CareCasePrivateDetails,
   CareRequest,
+  CaregiverPreference,
+  PlanDuration,
   CareRequestPrivateContact,
   CaseStatus,
   ConditionFlag,
@@ -272,6 +274,11 @@ export async function createCareRequest(params: {
   contactPhone: string;
   streetAddress: string;
   familyEmails: string[];
+  /** Booking-form details (optional; the older quick form leaves them empty). */
+  careType?: string;
+  planDuration?: PlanDuration | '';
+  startDate?: string;
+  caregiverPreference?: CaregiverPreference;
 }): Promise<string> {
   const requestId = createDocId('req');
   const path = `careRequests/${requestId}`;
@@ -286,7 +293,12 @@ export async function createCareRequest(params: {
       requiredWorkerType: params.requiredWorkerType,
       cityArea: clampStr(params.cityArea, 100),
       shiftType: params.shiftType,
-      budgetBdt: clampNum(params.budgetBdt, 300, 50000),
+      // 0 means "price confirmed by Carepoint" (booking form).
+      budgetBdt: params.budgetBdt === 0 ? 0 : clampNum(params.budgetBdt, 300, 50000),
+      careType: clampStr(params.careType ?? '', 40),
+      planDuration: params.planDuration ?? '',
+      startDate: /^\d{4}-\d{2}-\d{2}$/.test(params.startDate ?? '') ? params.startDate : '',
+      caregiverPreference: params.caregiverPreference ?? 'any',
       preferredWorkerId: clampStr(params.preferredWorkerId, 128),
       assignedWorkerId: '',
       patientName: '',

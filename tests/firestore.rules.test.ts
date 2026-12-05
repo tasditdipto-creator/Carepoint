@@ -93,6 +93,10 @@ function careRequest(overrides: Record<string, unknown> = {}) {
     assignedWorkerId: '',
     patientName: '',
     status: 'open',
+    careType: '',
+    planDuration: '',
+    startDate: '',
+    caregiverPreference: 'any',
     ...overrides,
   };
 }
@@ -388,6 +392,39 @@ describe('Approval before care starts (0.14)', () => {
       await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'careRequests', 'req_1'), { assignedWorkerId: WORKER, patientName: 'Abdul Karim', status: 'pending_approval' });
     });
     await assertSucceeds(updateDoc(doc(clientDb(), 'careRequests', 'req_1'), { status: 'cancelled', assignedWorkerId: '', updatedAt: serverTimestamp() }));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Booking form requests', () => {
+  const booking = (overrides: Record<string, unknown> = {}) => ({
+    ...careRequest({
+      budgetBdt: 0,
+      careType: 'elder_full_time',
+      planDuration: 'monthly',
+      startDate: '2026-12-10',
+      caregiverPreference: 'female',
+    }),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  it('accepts a booking with "price set by Carepoint" (budget 0)', async () => {
+    await assertSucceeds(setDoc(doc(clientDb(), 'careRequests', 'req_book'), booking()));
+  });
+
+  it('rejects a budget between 1 and 299, an unknown plan length or a badly written date', async () => {
+    await assertFails(setDoc(doc(clientDb(), 'careRequests', 'req_book'), booking({ budgetBdt: 100 })));
+    await assertFails(setDoc(doc(clientDb(), 'careRequests', 'req_book'), booking({ planDuration: 'yearly' })));
+    await assertFails(setDoc(doc(clientDb(), 'careRequests', 'req_book'), booking({ startDate: '10/12/2026' })));
+    await assertFails(setDoc(doc(clientDb(), 'careRequests', 'req_book'), booking({ caregiverPreference: 'robot' })));
+  });
+
+  it('rejects a request that leaves out the new booking fields', async () => {
+    const { careType, ...withoutCareType } = booking();
+    void careType;
+    await assertFails(setDoc(doc(clientDb(), 'careRequests', 'req_book'), withoutCareType));
   });
 });
 
