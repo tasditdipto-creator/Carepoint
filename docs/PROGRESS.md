@@ -56,6 +56,19 @@ Phase 1 — **in progress**, in 6 parts, one pull request each:
 - `scripts/setup-google-cloud.sh`: one-time setup (free services, deployer service account, GitHub link, Hosting site; `WITH_SERVER=1` adds the server parts).
 - Staff roles via Firestore `staff/` + `staffInvites/`; Team & Roles screen invites by email; 8 new rules tests.
 
+## Phase 1 — service pages and booking form (owner request, 5 Dec 2026)
+Built from the owner's reference picture (kept navy colours and the name "Carepoint", owner's choice).
+- Page addresses (React Router): `/`, `/services/<slug>`, `/services/<slug>/book`, `/family`, `/worker`, `/admin`.
+- `src/data/services.ts`: the 4 services (elder-care, child-care, home-nursing, special-needs-care),
+  each with "What you get" and 4 care types (what's included, worker type, shift).
+- `src/pages/ServicePage.tsx`: one page per service (hero, What You Get, care types, call to action).
+- `src/pages/BookingWizard.tsx`: 3 steps (Your Needs → Schedule → Review) ending in the family's care plan.
+  Price shows "confirmed by Carepoint on a call" (owner's choice until the price list exists).
+- Care requests gained `careType`, `planDuration`, `startDate`, `caregiverPreference`; `budgetBdt` 0 = price set by Carepoint.
+  Rules + 3 new tests. Admin, worker and "My requests" show these details.
+- Care-type cards use icons for now; owner will send real photos (add `image` in services.ts).
+
 ## Open questions for the owner
 1. (Later) Upgrade Firebase to Blaze when ready for the AI assistant and server features.
+2. Real photos for each care type; price list per service.
 2. Later Phase 1 [ASK] items: hotline/WhatsApp numbers, logo files, price list, SMS provider, SSLCommerz account.

@@ -45,6 +45,9 @@ import {
   subscribeRequestApplicationsForClient,
   subscribeVerifiedWorkers,
 } from '../services/careService';
+import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
+import { Link } from 'react-router';
+import { getServiceByCategory } from '../data/services';
 import { ResilientImage } from './ResilientImage';
 
 interface GeneralPanelProps {
@@ -946,17 +949,19 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                         </div>
                       </div>
                       <div className="px-4 pb-4 flex items-center justify-between">
-                        <span className="text-[11px] font-mono font-medium text-[#1E50C8]">
-                          {card.index} Need Guide
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Select ${vis.shortTitle}`}
-                          onClick={() => jumpToRequestForm(card.id, card.workerType)}
+                        <Link
+                          to={`/services/${getServiceByCategory(card.id)?.slug ?? ''}`}
+                          className="text-[11px] font-mono font-medium text-[#1E50C8] hover:underline"
+                        >
+                          {card.index} View service
+                        </Link>
+                        <Link
+                          to={`/services/${getServiceByCategory(card.id)?.slug ?? ''}`}
+                          aria-label={`Open ${vis.shortTitle}`}
                           className="w-8 h-8 rounded-full border border-[#C9DAFB] bg-white text-[#1E50C8] hover:bg-[#1E50C8] hover:text-white flex items-center justify-center transition-colors shrink-0"
                         >
                           <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
+                        </Link>
                       </div>
                     </article>
                   );
@@ -2468,7 +2473,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
 
       {/* 7. Client's Submitted Requests & Worker Selections */}
       {user && (
-        <section className="max-w-[1320px] mx-auto px-6">
+        <section id="my-requests" className="max-w-[1320px] mx-auto px-6 scroll-mt-24">
           <div className="border-t border-[#DCE6F7] pt-12">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
@@ -2523,10 +2528,9 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                             <span aria-hidden="true">·</span>
                             <span>{req.cityArea}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">
-                              ৳{req.budgetBdt.toLocaleString()}/shift
-                            </span>
+                            <span className="font-mono tabular-nums">{formatRequestPrice(req)}</span>
                           </div>
+                          <RequestPlanDetails req={req} className="mt-2" />
                           <p className="text-sm text-slate-800 mt-1.5">{req.careNeeds}</p>
                         </div>
 

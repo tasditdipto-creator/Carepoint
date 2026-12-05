@@ -6,6 +6,22 @@ export type WorkerType = 'nurse' | 'caregiver';
 export type VerificationStatus = 'pending' | 'verified' | 'suspended';
 export type PatientCategory = 'elder_parent' | 'child_infant' | 'post_surgery' | 'special_needs';
 export type ShiftType = '8h_day' | '12h_day' | '12h_night' | '24h_live_in';
+export type PlanDuration = 'few_hours' | 'daily' | 'weekly' | 'monthly';
+export type CaregiverPreference = 'any' | 'female' | 'male';
+
+export const PLAN_DURATION_LABELS: Record<PlanDuration, string> = {
+  few_hours: 'Few Hours',
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+};
+
+export const CAREGIVER_PREFERENCE_LABELS: Record<CaregiverPreference, string> = {
+  any: 'No preference',
+  female: 'Female caregiver',
+  male: 'Male caregiver',
+};
+
 export type RequestStatus = 'open' | 'pending_approval' | 'assigned' | 'cancelled';
 export type CaseStatus = 'active' | 'paused' | 'completed';
 export type ConditionFlag = 'normal' | 'attention' | 'urgent';
@@ -139,6 +155,12 @@ export interface CareRequest {
   /** Patient's name, entered by the client when choosing a worker. Empty until then. */
   patientName: string;
   status: RequestStatus;
+  /** Care type id from the booking form (see src/data/services.ts), '' for the older quick form. */
+  careType: string;
+  planDuration: PlanDuration | '';
+  /** Requested start date (YYYY-MM-DD, Bangladesh time) or ''. */
+  startDate: string;
+  caregiverPreference: CaregiverPreference;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

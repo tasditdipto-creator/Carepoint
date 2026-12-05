@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { AlertTriangle, X } from 'lucide-react';
@@ -8,6 +9,9 @@ import { ensureUserAccount, subscribeMyWorkerProfile } from './services/careServ
 import { resolveStaffRole, subscribeMyStaffRole } from './services/roles';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GeneralPanel } from './components/GeneralPanel';
+import { ServicePage } from './pages/ServicePage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { CARE_SERVICES } from './data/services';
 
 // Portal panels load only when opened, so the home page downloads less on mobile data.
 const FamilyPanel = lazy(() =>
@@ -19,6 +23,49 @@ const WorkerPanel = lazy(() =>
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
+const BookingWizard = lazy(() =>
+  import('./pages/BookingWizard').then((m) => ({ default: m.BookingWizard }))
+);
+
+/** Each panel has its own web address. Service pages live under /services/. */
+const PANEL_PATHS: Record<PanelId, string> = {
+  general: '/',
+  family: '/family',
+  worker: '/worker',
+  admin: '/admin',
+};
+
+function panelFromPath(pathname: string): PanelId {
+  if (pathname.startsWith('/family')) return 'family';
+  if (pathname.startsWith('/worker')) return 'worker';
+  if (pathname.startsWith('/admin')) return 'admin';
+  return 'general';
+}
+
+/** Scrolls to the top on every new page, or to #section when the link has one. */
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    const id = decodeURIComponent(hash.slice(1));
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(id);
+      tries += 1;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.clearInterval(timer);
+      } else if (tries > 20) {
+        window.clearInterval(timer);
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [pathname, hash]);
+  return null;
+}
 
 type LandingSectionId = 'home' | 'services' | 'about' | 'media';
 
@@ -31,8 +78,15 @@ const LANDING_NAV_ITEMS: { id: LandingSectionId; label: string }[] = [
 
 
 function CarepointApp() {
-  const [activePanel, setActivePanel] = useState<PanelId>('general');
-  const [activeLandingMenu, setActiveLandingMenu] = useState<LandingSectionId>('home');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activePanel = panelFromPath(location.pathname);
+  const setActivePanel = (panel: PanelId) => navigate(PANEL_PATHS[panel]);
+  const [landingMenuChoice, setActiveLandingMenu] = useState<LandingSectionId>('home');
+  // Service pages highlight "Services" in the menu.
+  const activeLandingMenu: LandingSectionId = location.pathname.startsWith('/services')
+    ? 'services'
+    : landingMenuChoice;
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
@@ -116,8 +170,8 @@ function CarepointApp() {
 
   // If someone loses staff access while on the admin panel, send them home.
   useEffect(() => {
-    if (authReady && activePanel === 'admin' && !isAdmin) setActivePanel('general');
-  }, [authReady, activePanel, isAdmin]);
+    if (authReady && activePanel === 'admin' && !isAdmin) navigate('/', { replace: true });
+  }, [authReady, activePanel, isAdmin, navigate]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -153,9 +207,9 @@ function CarepointApp() {
       document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    if (activePanel !== 'general') {
-      setActivePanel('general');
-      setTimeout(scrollTarget, 80);
+    if (location.pathname !== '/') {
+      navigate('/');
+      setTimeout(scrollTarget, 150);
     } else {
       scrollTarget();
     }
@@ -334,33 +388,48 @@ function CarepointApp() {
 
       <main className="flex-1">
         <motion.div
-          key={activePanel}
+          key={location.pathname}
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         >
-          {activePanel === 'general' && (
-            <GeneralPanel
-              user={user}
-              onSignIn={handleSignIn}
-              onSwitchPanel={(panel) => setActivePanel(panel)}
-            />
-          )}
           <Suspense
             fallback={<div className="py-24 text-center text-sm text-slate-500">Loading…</div>}
           >
-            {activePanel === 'family' && (
-              <FamilyPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />
-            )}
-            {activePanel === 'worker' && <WorkerPanel user={user} onSignIn={handleSignIn} />}
-            {activePanel === 'admin' && (
-              <AdminPanel
-                user={user}
-                isAdmin={isAdmin}
-                staffRole={staffRole}
-                onSignIn={handleSignIn}
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <GeneralPanel
+                    user={user}
+                    onSignIn={handleSignIn}
+                    onSwitchPanel={(panel) => setActivePanel(panel)}
+                  />
+                }
               />
-            )}
+              <Route path="/services/:slug" element={<ServicePage />} />
+              <Route
+                path="/services/:slug/book"
+                element={<BookingWizard user={user} onSignIn={handleSignIn} />}
+              />
+              <Route
+                path="/family"
+                element={<FamilyPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />}
+              />
+              <Route path="/worker" element={<WorkerPanel user={user} onSignIn={handleSignIn} />} />
+              <Route
+                path="/admin"
+                element={
+                  <AdminPanel
+                    user={user}
+                    isAdmin={isAdmin}
+                    staffRole={staffRole}
+                    onSignIn={handleSignIn}
+                  />
+                }
+              />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
           </Suspense>
         </motion.div>
       </main>
@@ -403,6 +472,13 @@ function CarepointApp() {
               ))}
             </div>
           </div>
+          <nav aria-label="Services" className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-blue-100/90">
+            {CARE_SERVICES.map((s) => (
+              <Link key={s.slug} to={`/services/${s.slug}`} className="hover:text-white hover:underline">
+                {s.name}
+              </Link>
+            ))}
+          </nav>
           <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-blue-200/65">
             <span>© {new Date().getFullYear()} Carepoint. All rights reserved.</span>
             <span>NID &amp; BNMC Screened Caregiving · Dhaka, Chattogram, Sylhet &amp; Nationwide</span>
@@ -415,8 +491,11 @@ function CarepointApp() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <CarepointApp />
-    </ErrorBoundary>
+    <BrowserRouter>
+      <ScrollManager />
+      <ErrorBoundary>
+        <CarepointApp />
+      </ErrorBoundary>
+    </BrowserRouter>
   );
 }

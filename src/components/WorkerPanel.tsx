@@ -45,6 +45,7 @@ import {
   submitWorkerApplication,
   upsertWorkerProfile,
 } from '../services/careService';
+import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
 import { dhakaDateIso, dhakaHour, hourSlotLabel, hourSlotsForShift } from '../lib/time';
 
 interface WorkerPanelProps {
@@ -832,9 +833,10 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                           </h3>
                         </div>
                         <span className="font-mono text-sm font-semibold text-[#1E50C8] tabular-nums shrink-0">
-                          ৳{req.budgetBdt.toLocaleString()}/shift
+                          {formatRequestPrice(req)}
                         </span>
                       </div>
+                      <RequestPlanDetails req={req} className="mt-3" />
 
                       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 mt-3">
                         <span className="inline-flex items-center gap-1">
@@ -866,7 +868,7 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
                             min={300}
                             max={50000}
                             disabled={!canApply}
-                            value={proposedRates[req.id] ?? profile?.dailyRateBdt ?? req.budgetBdt}
+                            value={proposedRates[req.id] ?? profile?.dailyRateBdt ?? (req.budgetBdt || 1500)}
                             onChange={(e) =>
                               setProposedRates((prev) => ({
                                 ...prev,
