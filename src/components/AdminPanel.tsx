@@ -10,6 +10,7 @@ import {
   UserX,
 } from 'lucide-react';
 import {
+  Attendance,
   CareCase,
   CareRequest,
   CareRequestPrivateContact,
@@ -40,6 +41,8 @@ import {
   subscribeRequestApplicationsAdmin,
   updateCaseStatus,
 } from '../services/careService';
+import { subscribeCaseAttendance } from '../services/attendance';
+import { hasVitals, timeOf } from '../lib/shift';
 import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
 import { TeamRolesPanel } from './TeamRolesPanel';
 import { WorkerInvitesPanel } from './WorkerInvitesPanel';
@@ -71,6 +74,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
   const [inspectCaseId, setInspectCaseId] = useState<string>('');
   const [inspectLogs, setInspectLogs] = useState<HourlyLog[]>([]);
   const [inspectReports, setInspectReports] = useState<DailyReport[]>([]);
+  const [inspectAttendance, setInspectAttendance] = useState<Attendance[]>([]);
 
   const [workerStatusFilter, setWorkerStatusFilter] = useState<'all' | 'pending' | 'verified' | 'suspended'>('all');
   const [workerQuery, setWorkerQuery] = useState('');
@@ -111,14 +115,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
     if (!user || !isAdmin || !inspectCase) {
       setInspectLogs([]);
       setInspectReports([]);
+      setInspectAttendance([]);
       return;
     }
     const viewer = { uid: user.uid, email: user.email || '', isAdmin: true };
     const u1 = subscribeCaseHourlyLogs(inspectCase, viewer, setInspectLogs);
     const u2 = subscribeCaseDailyReports(inspectCase, viewer, setInspectReports);
+    const u3 = subscribeCaseAttendance(inspectCase, viewer, setInspectAttendance);
     return () => {
       u1();
       u2();
+      u3();
     };
   }, [user, isAdmin, inspectCase]);
 
@@ -777,7 +784,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
                 )}
 
                 <div className="space-y-3">
-                  <h4 className="text-xs font-semibold text-slate-900">Recent Hourly Updates</h4>
+                  <h4 className="text-xs font-semibold text-slate-900">Attendance (check-in / out)</h4>
+                  {inspectAttendance.length === 0 ? (
+                    <p className="text-xs text-slate-500">No check-ins yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 text-xs">
+                      {inspectAttendance.slice(0, 7).map((a) => (
+                        <div key={a.id} className="py-2 flex justify-between font-mono text-slate-900">
+                          <span>{a.shiftDate}</span>
+                          <span>
+                            In {timeOf(a.checkInAt)} · Out{' '}
+                            {a.checkOutAt ? timeOf(a.checkOutAt) : 'not yet'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <h4 className="text-xs font-semibold text-slate-900 pt-2">Recent Hourly Updates</h4>
                   {inspectLogs.length === 0 ? (
                     <p className="text-xs text-slate-500">No hourly logs recorded yet.</p>
                   ) : (
@@ -789,10 +812,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
                               {l.logDate} · {l.hourSlot}
                             </span>
                             <span>
-                              BP {l.bloodPressure} · HR {l.pulseBpm} · T {l.tempF}°F · SpO2 {l.spo2}%
+                              {hasVitals(l)
+                                ? `BP ${l.bloodPressure || '-'} · HR ${l.pulseBpm || '-'} · T ${
+                                    l.tempF || '-'
+                                  }°F · SpO2 ${l.spo2 || '-'}%`
+                                : 'No vitals this hour'}
                             </span>
                           </div>
-                          <p className="text-slate-700">{l.notes}</p>
+                          <p className="text-slate-700">
+                            {l.activity && <span className="font-semibold">{l.activity}: </span>}
+                            {l.notes}
+                          </p>
                         </div>
                       ))}
                     </div>
