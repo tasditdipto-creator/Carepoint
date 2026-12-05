@@ -1,12 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { motion } from 'motion/react';
 import { AlertTriangle, X } from 'lucide-react';
 import { auth, DATA_ERROR_EVENT, firebaseConfigured, googleProvider, reportDataError } from './firebase';
-import { PanelId, StaffRole } from './types/care';
+import { PanelId, StaffRole, WorkerInvite } from './types/care';
 import { ensureUserAccount, subscribeMyWorkerProfile } from './services/careService';
 import { resolveStaffRole, subscribeMyStaffRole } from './services/roles';
+import { subscribeMyWorkerInvite } from './services/workerInvites';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GeneralPanel } from './components/GeneralPanel';
 import { ServicePage } from './pages/ServicePage';
@@ -91,14 +92,22 @@ function CarepointApp() {
   const [authReady, setAuthReady] = useState(false);
   const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
   const [hasWorkerProfile, setHasWorkerProfile] = useState(false);
+  const [workerInvite, setWorkerInvite] = useState<WorkerInvite | null>(null);
   const [authError, setAuthError] = useState('');
   const [dataError, setDataError] = useState('');
 
   /** Any Carepoint staff role can open the admin panel. */
   const isAdmin = staffRole !== null;
+  /**
+   * Nurses and caregivers (registered, or invited by the super admin) see only the Worker Portal.
+   * Staff keep access to every panel.
+   */
+  const isWorker = !isAdmin && (hasWorkerProfile || workerInvite !== null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      // Not ready until this person's staff role is known, so nobody is sent to the wrong panel.
+      setAuthReady(false);
       setUser(firebaseUser);
       setStaffRole(null);
       try {
@@ -140,6 +149,15 @@ function CarepointApp() {
     return subscribeMyWorkerProfile(user.uid, (profile) => setHasWorkerProfile(Boolean(profile)));
   }, [user]);
 
+  // Has the super admin invited this person as a nurse or caregiver?
+  useEffect(() => {
+    if (!user || !user.emailVerified || !user.email) {
+      setWorkerInvite(null);
+      return;
+    }
+    return subscribeMyWorkerInvite(user.email, setWorkerInvite);
+  }, [user]);
+
   // Friendly error banner for problems loading or saving data.
   useEffect(() => {
     const onDataError = (e: Event) => {
@@ -157,21 +175,50 @@ function CarepointApp() {
     };
   }, []);
 
-  // Portal menu: staff see Super Admin; workers see Worker Portal; others see "Join as Caregiver".
+  // Portal menu: each person sees only their own panels.
+  // - Staff: every panel.
+  // - Nurses / caregivers: only the Worker Portal.
+  // - Signed-in families: Home and Family Monitor.
+  // - Visitors (signed out): Home, Family Monitor and "Join as Nurse / Caregiver".
   const portalNavItems = useMemo(() => {
-    const items: { id: PanelId; label: string }[] = [
-      { id: 'general', label: 'Home' },
-      { id: 'family', label: 'Family Monitor' },
-      { id: 'worker', label: hasWorkerProfile ? 'Worker Portal' : 'Join as Nurse / Caregiver' },
-    ];
-    if (isAdmin) items.push({ id: 'admin', label: 'Super Admin' });
-    return items;
-  }, [hasWorkerProfile, isAdmin]);
+    const home = { id: 'general' as PanelId, label: 'Home' };
+    const family = { id: 'family' as PanelId, label: 'Family Monitor' };
+    if (isWorker) return [{ id: 'worker' as PanelId, label: 'Worker Portal' }];
+    if (isAdmin) {
+      return [
+        home,
+        family,
+        {
+          id: 'worker' as PanelId,
+          label: hasWorkerProfile ? 'Worker Portal' : 'Join as Nurse / Caregiver',
+        },
+        { id: 'admin' as PanelId, label: 'Super Admin' },
+      ];
+    }
+    if (user) return [home, family];
+    return [home, family, { id: 'worker' as PanelId, label: 'Join as Nurse / Caregiver' }];
+  }, [hasWorkerProfile, isAdmin, isWorker, user]);
 
-  // If someone loses staff access while on the admin panel, send them home.
+  // Nurses and caregivers stay in the Worker Portal. (The admin panel itself shows only a
+  // sign-in or "staff only" message to anyone who isn't staff.)
   useEffect(() => {
-    if (authReady && activePanel === 'admin' && !isAdmin) navigate('/', { replace: true });
-  }, [authReady, activePanel, isAdmin, navigate]);
+    if (authReady && isWorker && (activePanel === 'admin' || activePanel === 'family')) {
+      navigate('/worker', { replace: true });
+    }
+  }, [authReady, activePanel, isWorker, navigate]);
+
+  // After signing in on the home page, nurses and caregivers go straight to their portal
+  // (once per sign-in, so they can still open the public site afterwards).
+  const landedWorkerUid = useRef('');
+  useEffect(() => {
+    if (!user) {
+      landedWorkerUid.current = '';
+      return;
+    }
+    if (!authReady || !isWorker || landedWorkerUid.current === user.uid) return;
+    landedWorkerUid.current = user.uid;
+    if (location.pathname === '/') navigate('/worker');
+  }, [user, authReady, isWorker, location.pathname, navigate]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -416,7 +463,12 @@ function CarepointApp() {
                 path="/family"
                 element={<FamilyPanel user={user} isAdmin={isAdmin} onSignIn={handleSignIn} />}
               />
-              <Route path="/worker" element={<WorkerPanel user={user} onSignIn={handleSignIn} />} />
+              <Route
+                path="/worker"
+                element={
+                  <WorkerPanel user={user} workerInvite={workerInvite} onSignIn={handleSignIn} />
+                }
+              />
               <Route
                 path="/admin"
                 element={

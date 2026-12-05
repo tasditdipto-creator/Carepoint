@@ -42,6 +42,8 @@ import {
 } from '../services/careService';
 import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
 import { TeamRolesPanel } from './TeamRolesPanel';
+import { WorkerInvitesPanel } from './WorkerInvitesPanel';
+import { CaseFamilyAccess } from './CaseFamilyAccess';
 
 interface AdminPanelProps {
   user: User | null;
@@ -345,6 +347,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
       {/* TAB 1: Worker Verification Queue */}
       {tab === 'workers' && (
         <div className="space-y-4">
+          {isSuperAdmin && user && <WorkerInvitesPanel user={user} />}
           {workers.length > 0 && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="inline-flex items-center p-1 bg-stone-100 border border-stone-200/90 rounded-xl self-start">
@@ -762,6 +765,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ user, isAdmin, staffRole
                     entries · {inspectReports.length} daily reports
                   </p>
                 </div>
+
+                {user && (
+                  <div className="pt-4 border-t border-[#DCE6F7]">
+                    <CaseFamilyAccess
+                      careCase={inspectCase}
+                      myEmail={user.email || ''}
+                      inviterName="The Carepoint team"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-3">
                   <h4 className="text-xs font-semibold text-slate-900">Recent Hourly Updates</h4>

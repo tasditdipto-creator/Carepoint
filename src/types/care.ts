@@ -52,6 +52,25 @@ export interface StaffMember {
   updatedAt: Timestamp;
 }
 
+export const WORKER_TYPE_LABELS: Record<WorkerType, string> = {
+  nurse: 'Nurse',
+  caregiver: 'Caregiver',
+};
+
+/**
+ * The super admin invites a nurse or caregiver by Gmail (`workerInvites/{email}`).
+ * When that person signs in with the same Google account, they see only the Worker Portal,
+ * fill in their profile, and the invite is removed. Verification still happens as usual.
+ */
+export interface WorkerInvite {
+  id: string;
+  email: string;
+  fullName: string;
+  workerType: WorkerType;
+  invitedBy: string;
+  createdAt: Timestamp;
+}
+
 export interface StaffInvite {
   id: string;
   email: string;

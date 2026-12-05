@@ -28,6 +28,8 @@ import {
   SHIFT_TYPE_LABELS,
   ShiftType,
   WorkerApplication,
+  WORKER_TYPE_LABELS,
+  WorkerInvite,
   WorkerProfile,
   WorkerType,
 } from '../types/care';
@@ -45,18 +47,21 @@ import {
   submitWorkerApplication,
   upsertWorkerProfile,
 } from '../services/careService';
+import { removeMyWorkerInvite } from '../services/workerInvites';
 import { formatRequestPrice, RequestPlanDetails } from './RequestPlanDetails';
 import { dhakaDateIso, dhakaHour, hourSlotLabel, hourSlotsForShift } from '../lib/time';
 
 interface WorkerPanelProps {
   user: User | null;
+  /** Set when the super admin invited this person by email. */
+  workerInvite?: WorkerInvite | null;
   onSignIn: () => void;
 }
 
 // Dates use Bangladesh time, so early-morning logs get the right date.
 const todayIso = () => dhakaDateIso();
 
-export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
+export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, workerInvite = null, onSignIn }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'choices' | 'patients'>('profile');
 
   const [profile, setProfile] = useState<WorkerProfile | null>(null);
@@ -159,6 +164,18 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
 
     return () => unsub();
   }, [user]);
+
+  // Invited by Carepoint: start the form with the invited name and type.
+  // If they already have a profile, the invite isn't needed any more.
+  useEffect(() => {
+    if (profileLoading || !workerInvite) return;
+    if (profile) {
+      if (user?.email) void removeMyWorkerInvite(user.email);
+      return;
+    }
+    setFullName(workerInvite.fullName);
+    setWorkerType(workerInvite.workerType);
+  }, [profileLoading, profile, workerInvite, user]);
 
   useEffect(() => {
     if (!user) {
@@ -509,7 +526,17 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({ user, onSignIn }) => {
             </div>
           </div>
 
-          <div className="lg:col-span-8">
+          <div className="lg:col-span-8 space-y-4">
+            {!profileLoading && !profile && workerInvite && (
+              <div className="p-4 bg-[#EBF2FF] border border-[#C9DAFB] rounded-xl text-sm text-[#0B1F52] flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#1E50C8] shrink-0 mt-0.5" />
+                <span>
+                  Welcome, {workerInvite.fullName}. Carepoint invited you to join as a{' '}
+                  {WORKER_TYPE_LABELS[workerInvite.workerType].toLowerCase()}. Fill in the form
+                  below and press save. Our team will check your documents and verify you.
+                </span>
+              </div>
+            )}
             {profileLoading ? (
               <div className="h-72 bg-white border border-[#DCE6F7] rounded-xl animate-pulse" />
             ) : (

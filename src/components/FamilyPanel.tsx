@@ -11,7 +11,6 @@ import {
   Download,
   FileText,
   Lock,
-  MailPlus,
   Phone,
   Sparkles,
   Stethoscope,
@@ -32,9 +31,9 @@ import {
   subscribeCaseDailyReports,
   subscribeCaseHourlyLogs,
   subscribeFamilyCareCases,
-  syncCaseFamilyEmails,
 } from '../services/careService';
 import { formatDhakaDateTime } from '../lib/time';
+import { CaseFamilyAccess } from './CaseFamilyAccess';
 
 interface FamilyPanelProps {
   user: User | null;
@@ -96,10 +95,6 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
   const [hourlyLogs, setHourlyLogs] = useState<HourlyLog[]>([]);
   const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
-
-  const [newFamilyEmail, setNewFamilyEmail] = useState('');
-  const [emailSaving, setEmailSaving] = useState(false);
-  const [emailNotice, setEmailNotice] = useState('');
 
   const [chartMetric, setChartMetric] = useState<'spo2' | 'pulseBpm' | 'tempF'>('spo2');
   const [selectedChartIndex, setSelectedChartIndex] = useState<number | null>(null);
@@ -368,29 +363,6 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-  };
-
-  const handleAddFamilyEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeCase || !newFamilyEmail.trim()) return;
-    setEmailNotice('');
-    setEmailSaving(true);
-    try {
-      const updated = Array.from(
-        new Set([...activeCase.familyEmails, newFamilyEmail.trim().toLowerCase()])
-      ).slice(0, 6);
-      await syncCaseFamilyEmails(activeCase, updated);
-      setNewFamilyEmail('');
-      setEmailNotice('Family viewer access updated across all hourly logs and daily reports.');
-    } finally {
-      setEmailSaving(false);
-    }
-  };
-
-  const handleRemoveFamilyEmail = async (emailToRemove: string) => {
-    if (!activeCase) return;
-    const updated = activeCase.familyEmails.filter((e) => e !== emailToRemove);
-    await syncCaseFamilyEmails(activeCase, updated);
   };
 
   if (!user) {
@@ -774,51 +746,12 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
 
           {/* Family Access Sharing (Client Owner Only) */}
           {activeCase.clientUid === user.uid && (
-            <div className="bg-white border border-[#DCE6F7] rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold text-slate-900">
-                  Authorized Family Members ({activeCase.familyEmails.length}/6)
-                </p>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {activeCase.familyEmails.map((em) => (
-                    <span
-                      key={em}
-                      className="inline-flex items-center gap-2 text-xs font-mono text-slate-700 bg-slate-50 border border-[#DCE6F7] px-2.5 py-1 rounded"
-                    >
-                      {em}
-                      {em !== user.email?.toLowerCase() && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFamilyEmail(em)}
-                          className="text-red-700 hover:underline font-sans"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
-                {emailNotice && <p className="text-xs text-[#1E50C8] mt-2">{emailNotice}</p>}
-              </div>
-
-              <form onSubmit={handleAddFamilyEmail} className="flex items-center gap-2 shrink-0">
-                <input
-                  type="email"
-                  required
-                  value={newFamilyEmail}
-                  onChange={(e) => setNewFamilyEmail(e.target.value)}
-                  placeholder="Add relative's Gmail..."
-                  className="px-3 py-2 text-xs border border-[#C9DAFB] rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-[#1E50C8]"
-                />
-                <button
-                  type="submit"
-                  disabled={emailSaving || activeCase.familyEmails.length >= 6}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F52] hover:bg-[#132F78] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <MailPlus className="w-3.5 h-3.5" />
-                  Grant Access
-                </button>
-              </form>
+            <div className="bg-white border border-[#DCE6F7] rounded-xl p-5">
+              <CaseFamilyAccess
+                careCase={activeCase}
+                myEmail={user.email || ''}
+                inviterName={user.displayName || activeCase.clientName || 'Your family member'}
+              />
             </div>
           )}
 

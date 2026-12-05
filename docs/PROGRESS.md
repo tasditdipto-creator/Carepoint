@@ -68,6 +68,27 @@ Built from the owner's reference picture (kept navy colours and the name "Carepo
   Rules + 3 new tests. Admin, worker and "My requests" show these details.
 - Care-type cards use icons for now; owner will send real photos (add `image` in services.ts).
 
+## Phase 1 — invites by email and one panel per person (owner request, 5 Dec 2026)
+- **Worker invites:** super admin → Admin → Workers → "Invite a nurse or caregiver" (Gmail, name, type).
+  Stored in `workerInvites/{email}`; only the super admin creates/lists; the invitee reads/deletes their own.
+  The invite only changes which panel the app shows: new profiles still start `pending` and need verification.
+  The worker's form is prefilled from the invite; the invite is removed once their profile exists.
+- **Invite emails (free plan):** "Send invite on Gmail" opens Gmail with the email already written
+  (`src/lib/inviteEmail.ts`); the inviter presses Send. Also "Other email app" (mailto).
+  Reason: on the Spark plan Firebase sends only 5 automatic sign-in emails a day. On Blaze, send them automatically.
+- **Family invites:** `CaseFamilyAccess` box (add / remove / send invite) for the family member who booked
+  (Family Monitor) and for any staff (Admin → Active cases). Still email-matching (`familyEmails`);
+  the 1.4 move to `familyUids` invites comes later.
+- **Staff invites** also get the Gmail button. `/admin` now shows its sign-in page to signed-out visitors
+  (invite emails link there) and "Staff only" to signed-in non-staff.
+- **One panel per person (menu + redirects):** staff see every panel; nurses/caregivers (profile or invite)
+  see only the Worker Portal and are sent to it from `/family`, `/admin` and after signing in on `/`;
+  signed-in families see Home + Family Monitor; visitors also see "Join as Nurse / Caregiver".
+  Data access is still enforced by the Firestore rules, not by the menu.
+- Self-registration through "Join as Nurse / Caregiver" still works (existing feature); ask the owner
+  whether to make the Worker Portal invite-only.
+- 6 new rules tests ("Invites by email").
+
 ## Open questions for the owner
 1. (Later) Upgrade Firebase to Blaze when ready for the AI assistant and server features.
 2. Real photos for each care type; price list per service.

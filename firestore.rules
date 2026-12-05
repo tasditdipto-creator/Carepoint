@@ -91,6 +91,16 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidWorkerInvite(data) {
+      return data.keys().hasAll(['email', 'fullName', 'workerType', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'fullName', 'workerType', 'invitedBy', 'createdAt'])
+        && isValidEmailId(data.email)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.workerType in ['nurse', 'caregiver']
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp;
+    }
+
     function isValidUserAccount(data) {
       return data.keys().hasAll(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'preferredPanel', 'createdAt', 'updatedAt'])
@@ -366,6 +376,24 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       // Cancelled by the super admin, or removed by the invited person when they accept it.
+      allow delete: if isValidEmailId(email)
+        && (isSuperAdmin() || (isVerifiedUser() && myEmail() == email));
+    }
+
+    // Nurse / caregiver invites. The invite only tells the app to show the Worker Portal;
+    // it gives no extra data access. New worker profiles still start as 'pending'.
+    match /workerInvites/{email} {
+      allow get: if isValidEmailId(email)
+        && (isSuperAdmin() || (isVerifiedUser() && myEmail() == email));
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidEmailId(email)
+        && isValidWorkerInvite(incoming())
+        && incoming().email == email
+        && incoming().invitedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      // Cancelled by the super admin, or removed by the invited person once their profile is saved.
       allow delete: if isValidEmailId(email)
         && (isSuperAdmin() || (isVerifiedUser() && myEmail() == email));
     }
