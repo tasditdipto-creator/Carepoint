@@ -131,6 +131,7 @@ export const TodayCareCard: React.FC<{
             shiftDate={shiftDate}
             logs={logs}
             now={now}
+            familyView
             className="max-h-[340px] overflow-y-auto pr-1"
           />
         </div>

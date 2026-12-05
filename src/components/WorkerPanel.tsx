@@ -560,7 +560,9 @@ export const WorkerPanel: React.FC<WorkerPanelProps> = ({
               today={today}
               now={now}
               checkInBusy={attendanceBusy}
+              attendanceError={attendanceError}
               onCheckIn={() => void handleCheckIn()}
+              onCheckOut={() => void handleCheckOut()}
               onGo={setSection}
               onPickSlot={goToSlot}
             />

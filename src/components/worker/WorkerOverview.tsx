@@ -18,7 +18,7 @@ import {
   timeOf,
 } from '../../lib/shift';
 import { dhakaHour } from '../../lib/time';
-import { AttendanceOverview } from './AttendanceWidgets';
+import { AttendanceOverview, CheckInCard } from './AttendanceWidgets';
 import { ActiveAssignmentCard } from './AssignmentCards';
 import { DailyReportForm } from './DailyReportForm';
 import { HourlyTimeline } from './HourlyTimeline';
@@ -43,7 +43,9 @@ export interface WorkerOverviewProps {
   today: string;
   now: Date;
   checkInBusy: boolean;
+  attendanceError: string;
   onCheckIn: () => void;
+  onCheckOut: () => void;
   onGo: (section: WorkerSection) => void;
   onPickSlot: (slot: ShiftSlot) => void;
 }
@@ -57,14 +59,18 @@ const StatCard: React.FC<{
   value: React.ReactNode;
   sub?: string;
 }> = ({ icon, iconBg, label, value, sub }) => (
-  <Card className="p-4 sm:p-5 flex items-center gap-3.5">
-    <span className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
+  <Card className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-2.5 sm:gap-3.5">
+    <span
+      className={`w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}
+    >
       {icon}
     </span>
     <div className="min-w-0">
       <p className="text-xs sm:text-sm text-slate-600">{label}</p>
-      <div className="text-sm sm:text-base font-bold text-[#0B1F52] truncate">{value}</div>
-      {sub && <p className="text-xs text-slate-500 truncate">{sub}</p>}
+      <div className="text-sm sm:text-base font-bold text-[#0B1F52] leading-snug break-words">
+        {value}
+      </div>
+      {sub && <p className="text-xs text-slate-500">{sub}</p>}
     </div>
   </Card>
 );
@@ -85,7 +91,9 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = (props) => {
     today,
     now,
     checkInBusy,
+    attendanceError,
     onCheckIn,
+    onCheckOut,
     onGo,
     onPickSlot,
   } = props;
@@ -162,66 +170,81 @@ export const WorkerOverview: React.FC<WorkerOverviewProps> = (props) => {
       ) : !careCase ? (
         <GetStarted profile={profile} onGo={onGo} />
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-          <div className="xl:col-span-7 space-y-6">
-            <ActiveAssignmentCard
+        <>
+          {/* Phones: check in / out first. (On a computer it's in the Active Assignment card.) */}
+          <div className="xl:hidden">
+            <CheckInCard
               careCase={careCase}
-              openShift={openShift}
-              checkedOutToday={checkedOutToday}
-              checkInBusy={checkInBusy}
-              onCheckIn={onCheckIn}
-              onViewDetails={() => onGo('assignment')}
-            />
-            <AttendanceOverview
-              careCase={careCase}
-              attendance={attendance}
               todayRecord={todayRecord}
               openShift={openShift}
-              today={today}
+              busy={checkInBusy}
+              error={attendanceError}
               now={now}
-            />
-            <RecentActivity
-              patientName={careCase.patientName}
-              attendance={attendance}
-              logs={logs}
-              reports={reports}
-              now={now}
-              onViewAll={() => onGo('hourly')}
+              onCheckIn={onCheckIn}
+              onCheckOut={onCheckOut}
             />
           </div>
-          <div className="xl:col-span-5 space-y-6">
-            <Card className="p-5 sm:p-6">
-              <CardHeader
-                icon={Clock}
-                title="Hourly Updates"
-                right={
-                  openShift ? (
-                    <Pill tone="green" dot>
-                      Live
-                    </Pill>
-                  ) : (
-                    <Pill tone="slate">Off duty</Pill>
-                  )
-                }
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <div className="xl:col-span-7 space-y-6 order-2 xl:order-1">
+              <ActiveAssignmentCard
+                careCase={careCase}
+                openShift={openShift}
+                checkedOutToday={checkedOutToday}
+                checkInBusy={checkInBusy}
+                onCheckIn={onCheckIn}
+                onViewDetails={() => onGo('assignment')}
               />
-              <HourlyTimeline
-                shiftType={careCase.shiftType}
-                shiftDate={shiftDate}
-                logs={logs}
+              <AttendanceOverview
+                careCase={careCase}
+                attendance={attendance}
+                todayRecord={todayRecord}
+                openShift={openShift}
+                today={today}
                 now={now}
-                onPickSlot={openShift ? onPickSlot : undefined}
-                className="mt-3 max-h-[360px] overflow-y-auto pr-1"
               />
-            </Card>
-            <DailyReportForm
-              careCase={careCase}
-              workerUid={props.workerUid}
-              workerName={props.workerName}
-              reportDate={shiftDate}
-              reports={reports}
-            />
+              <RecentActivity
+                patientName={careCase.patientName}
+                attendance={attendance}
+                logs={logs}
+                reports={reports}
+                now={now}
+                onViewAll={() => onGo('hourly')}
+              />
+            </div>
+            <div className="xl:col-span-5 space-y-6 order-1 xl:order-2">
+              <Card className="p-5 sm:p-6">
+                <CardHeader
+                  icon={Clock}
+                  title="Hourly Updates"
+                  right={
+                    openShift ? (
+                      <Pill tone="green" dot>
+                        Live
+                      </Pill>
+                    ) : (
+                      <Pill tone="slate">Off duty</Pill>
+                    )
+                  }
+                />
+                <HourlyTimeline
+                  shiftType={careCase.shiftType}
+                  shiftDate={shiftDate}
+                  logs={logs}
+                  now={now}
+                  onPickSlot={openShift ? onPickSlot : undefined}
+                  className="mt-3 max-h-[360px] overflow-y-auto pr-1"
+                />
+              </Card>
+              <DailyReportForm
+                careCase={careCase}
+                workerUid={props.workerUid}
+                workerName={props.workerName}
+                reportDate={shiftDate}
+                reports={reports}
+              />
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

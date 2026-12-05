@@ -10,6 +10,8 @@ interface HourlyTimelineProps {
   now: Date;
   /** Tap an hour that still needs an update. */
   onPickSlot?: (slot: ShiftSlot) => void;
+  /** Wording for the family (read-only) instead of the worker. */
+  familyView?: boolean;
   className?: string;
 }
 
@@ -22,6 +24,7 @@ export const HourlyTimeline: React.FC<HourlyTimelineProps> = ({
   logs,
   now,
   onPickSlot,
+  familyView = false,
   className = '',
 }) => {
   const slots = shiftSlots(shiftType, shiftDate);
@@ -44,20 +47,22 @@ export const HourlyTimeline: React.FC<HourlyTimelineProps> = ({
 
         const marker =
           state === 'done' ? (
-            <span className="w-4 h-4 rounded-full border-[3px] border-emerald-600 bg-white" />
+            <span className="block w-4 h-4 rounded-full border-[3px] border-emerald-600 bg-white" />
           ) : state === 'now' ? (
-            <span className="w-4 h-4 rounded-full border-[3px] border-[#1E50C8] bg-white ring-4 ring-[#1E50C8]/15" />
+            <span className="block w-4 h-4 rounded-full border-[3px] border-[#1E50C8] bg-white ring-4 ring-[#1E50C8]/15" />
           ) : (
-            <span className="w-4 h-4 rounded-full border-2 border-slate-300 bg-white" />
+            <span className="block w-4 h-4 rounded-full border-2 border-slate-300 bg-white" />
           );
 
         const label =
           state === 'done' && log ? (
             <span className="text-slate-900">{logTitle(log)}</span>
           ) : state === 'now' ? (
-            <span className="font-semibold text-[#0B1F52]">Update due now</span>
+            <span className="font-semibold text-[#0B1F52]">
+              {familyView ? 'Update expected this hour' : 'Update due now'}
+            </span>
           ) : state === 'missed' ? (
-            <span className="text-slate-400">No update sent</span>
+            <span className="text-slate-400">{familyView ? 'No update' : 'No update sent'}</span>
           ) : (
             <span className="text-slate-400">Upcoming</span>
           );
@@ -65,10 +70,10 @@ export const HourlyTimeline: React.FC<HourlyTimelineProps> = ({
         const row = (
           <>
             <span className="relative flex flex-col items-center self-stretch w-4 shrink-0">
-              <span className="mt-[3px]">{marker}</span>
+              <span className="block mt-[3px]">{marker}</span>
               {!last && (
                 <span
-                  className={`flex-1 w-0.5 ${state === 'done' ? 'bg-emerald-600' : 'bg-slate-200'}`}
+                  className={`block flex-1 w-0.5 -mb-3 ${state === 'done' ? 'bg-emerald-600' : 'bg-slate-200'}`}
                 />
               )}
             </span>
@@ -79,13 +84,13 @@ export const HourlyTimeline: React.FC<HourlyTimelineProps> = ({
             >
               {s.slot}
             </span>
-            <span className="w-5 shrink-0 flex justify-center">
+            <span className="w-5 shrink-0 flex justify-center pt-0.5">
               {state === 'done' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               ) : state === 'now' ? (
-                <span className="w-3 h-3 rounded-full bg-[#1E50C8]" />
+                <span className="block w-3 h-3 rounded-full bg-[#1E50C8]" />
               ) : (
-                <span className="w-3 h-3 rounded-full bg-slate-200" />
+                <span className="block w-3 h-3 rounded-full bg-slate-200" />
               )}
             </span>
             <span className="flex-1 min-w-0 text-sm truncate text-left">{label}</span>
