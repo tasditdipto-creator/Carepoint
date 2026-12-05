@@ -31,6 +31,9 @@ The rules live in `firestore.rules`. Every item below is checked by an automated
 12. **Worker invites** (`workerInvites/*`): only the super admin creates or lists them; the invited person
     (same verified email) can read or delete only their own. An invite gives no data access and never
     makes a worker verified: new profiles still start as `pending`.
+13. **Attendance** (`careCases/{caseId}/attendance/{shiftDate}`): only the assigned worker checks in, only
+    for today (Bangladesh time), at the server's time; checks out once at the server's time and can't
+    change the check-in. Family and client read only (the client may sync `familyEmails`). Staff can fix.
 
 ## 3. Attack cases (all must be denied)
 1. Worker registers as already verified.

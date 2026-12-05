@@ -33,7 +33,7 @@ export function hourSlotLabel(hour: number): string {
 }
 
 /** Hour a shift usually starts (used to order the hour list). */
-const SHIFT_START_HOUR: Record<ShiftType, number> = {
+export const SHIFT_START_HOUR: Record<ShiftType, number> = {
   '8h_day': 8,
   '12h_day': 8,
   '12h_night': 20,

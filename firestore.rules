@@ -287,7 +287,7 @@ service cloud.firestore {
           'workerUid', 'workerName', 'logDate', 'hourSlot',
           'bloodPressure', 'pulseBpm', 'tempF', 'spo2', 'bloodSugarMmol',
           'medicationGiven', 'mealHydration', 'moodMobility', 'notes',
-          'conditionFlag', 'createdAt'
+          'conditionFlag', 'activity', 'createdAt'
         ])
         && isValidId(data.caseId)
         && isValidId(data.clientUid)
@@ -295,12 +295,14 @@ service cloud.firestore {
         && isValidEmailList(data.familyEmails)
         && isValidId(data.workerUid)
         && data.workerName is string && data.workerName.size() >= 2 && data.workerName.size() <= 100
+        && (!('activity' in data) || (data.activity is string && data.activity.size() <= 60))
         && data.logDate is string && data.logDate.size() == 10 && data.logDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && data.hourSlot is string && data.hourSlot.size() >= 3 && data.hourSlot.size() <= 20
         && data.bloodPressure is string && data.bloodPressure.size() <= 24
-        && data.pulseBpm is number && data.pulseBpm >= 20 && data.pulseBpm <= 250
-        && data.tempF is number && data.tempF >= 90 && data.tempF <= 112
-        && data.spo2 is number && data.spo2 >= 50 && data.spo2 <= 100
+        // 0 = not measured this hour (caregivers don't take vitals every hour).
+        && data.pulseBpm is number && (data.pulseBpm == 0 || (data.pulseBpm >= 20 && data.pulseBpm <= 250))
+        && data.tempF is number && (data.tempF == 0 || (data.tempF >= 90 && data.tempF <= 112))
+        && data.spo2 is number && (data.spo2 == 0 || (data.spo2 >= 50 && data.spo2 <= 100))
         && data.bloodSugarMmol is string && data.bloodSugarMmol.size() <= 20
         && data.medicationGiven is string && data.medicationGiven.size() <= 200
         && data.mealHydration is string && data.mealHydration.size() <= 200
@@ -321,8 +323,21 @@ service cloud.firestore {
           'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails',
           'workerUid', 'workerName', 'reportDate', 'overallCondition',
           'daySummary', 'medicationsSummary', 'sleepAppetite',
-          'nextShiftNotes', 'doctorEscalation', 'createdAt'
+          'nextShiftNotes', 'doctorEscalation', 'createdAt',
+          'moodBehavior', 'foodWaterIntake', 'incident', 'incidentDetails',
+          'activities', 'activitiesOther'
         ])
+        && (!('moodBehavior' in data)
+          || data.moodBehavior in ['calm', 'happy', 'anxious', 'confused', 'agitated', 'sad', 'sleepy'])
+        && (!('foodWaterIntake' in data) || data.foodWaterIntake in ['good', 'fair', 'poor', 'refused'])
+        && (!('incident' in data) || data.incident is bool)
+        && (!('incidentDetails' in data)
+          || (data.incidentDetails is string && data.incidentDetails.size() <= 400))
+        && (!('activities' in data) || (data.activities is list && data.activities.size() <= 8
+          && data.activities.hasOnly(['medication', 'mobility', 'hygiene', 'meals', 'exercise',
+            'companionship', 'health_check', 'other'])))
+        && (!('activitiesOther' in data)
+          || (data.activitiesOther is string && data.activitiesOther.size() <= 200))
         && isValidId(data.caseId)
         && isValidId(data.clientUid)
         && isValidId(data.assignedWorkerId)
@@ -337,6 +352,37 @@ service cloud.firestore {
         && data.nextShiftNotes is string && data.nextShiftNotes.size() <= 400
         && data.doctorEscalation is bool
         && data.createdAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails', 'workerUid', 'workerName',
+          'shiftDate', 'checkInAt', 'checkOutAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId', 'clientUid', 'assignedWorkerId', 'familyEmails', 'workerUid', 'workerName',
+          'shiftDate', 'checkInAt', 'checkOutAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.caseId)
+        && isValidId(data.clientUid)
+        && isValidId(data.assignedWorkerId)
+        && isValidEmailList(data.familyEmails)
+        && isValidId(data.workerUid)
+        && data.workerName is string && data.workerName.size() >= 2 && data.workerName.size() <= 100
+        && data.shiftDate is string && data.shiftDate.size() == 10 && data.shiftDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.checkInAt is timestamp
+        && (data.checkOutAt == null || data.checkOutAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // True when dateStr (YYYY-MM-DD) is today in Bangladesh (UTC+6), with an hour of leeway
+    // for phone clocks around midnight. Stops check-ins being made for other days.
+    function isDhakaToday(dateStr) {
+      let parts = dateStr.split('-');
+      let dayStart = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2])) - duration.value(6, 'h');
+      return request.time >= dayStart - duration.value(1, 'h')
+        && request.time < dayStart + duration.value(25, 'h');
     }
 
     // --- 1. Staff (roles) and staff invites ---
@@ -823,6 +869,68 @@ service cloud.firestore {
             (isOwner(existing().clientUid) && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
           );
         allow delete: if isStaff() && isValidId(caseId) && isValidId(reportId);
+      }
+
+      // Shift attendance (one document per shift date). The worker checks in once and checks out once;
+      // both times are the server's time, so they can't be faked. Families can read, never write.
+      match /attendance/{shiftDate} {
+        allow get: if isValidId(caseId) && isValidId(shiftDate) && (
+          isStaff() ||
+          (isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          ))
+        );
+        allow list: if isStaff() || (
+          isSignedIn() && (
+            existing().clientUid == request.auth.uid
+            || existing().assignedWorkerId == request.auth.uid
+            || isFamilyMember(existing().familyEmails)
+          )
+        );
+        // Check in: only the assigned worker, on an active case, for today, at the server's time.
+        allow create: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(shiftDate)
+          && isValidAttendance(incoming())
+          && incoming().caseId == caseId
+          && incoming().shiftDate == shiftDate
+          && isDhakaToday(shiftDate)
+          && incoming().workerUid == request.auth.uid
+          && incoming().checkInAt == request.time
+          && incoming().checkOutAt == null
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/careCases/$(caseId))
+          && get(/databases/$(database)/documents/careCases/$(caseId)).data.status == 'active'
+          && get(/databases/$(database)/documents/careCases/$(caseId)).data.assignedWorkerId == request.auth.uid
+          && incoming().assignedWorkerId == request.auth.uid
+          && incoming().clientUid == get(/databases/$(database)/documents/careCases/$(caseId)).data.clientUid
+          && incoming().familyEmails == get(/databases/$(database)/documents/careCases/$(caseId)).data.familyEmails;
+        allow update: if isVerifiedUser()
+          && isValidId(caseId)
+          && isValidId(shiftDate)
+          && isValidAttendance(incoming())
+          && incoming().caseId == existing().caseId
+          && incoming().clientUid == existing().clientUid
+          && incoming().assignedWorkerId == existing().assignedWorkerId
+          && incoming().workerUid == existing().workerUid
+          && incoming().shiftDate == existing().shiftDate
+          && incoming().createdAt == existing().createdAt
+          && (
+            isStaff()
+            // Check out: once, by the same worker, at the server's time.
+            || (existing().workerUid == request.auth.uid
+              && existing().checkOutAt == null
+              && incoming().checkOutAt == request.time
+              && incoming().updatedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['checkOutAt', 'updatedAt']))
+            // The family member who booked can update who else may see it.
+            || (isOwner(existing().clientUid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['familyEmails']))
+          );
+        allow delete: if isStaff() && isValidId(caseId) && isValidId(shiftDate);
       }
     }
   }

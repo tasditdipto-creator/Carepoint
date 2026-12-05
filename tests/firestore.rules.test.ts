@@ -522,3 +522,102 @@ describe('Invites by email (workers and family)', () => {
     await assertFails(getDoc(doc(brother, 'careCases', 'case_1', 'private', 'details')));
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Worker daily work: attendance, hourly updates, daily report', () => {
+  /** Today's date in Bangladesh, like the app uses. */
+  const dhakaToday = () =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const daysAgo = (n: number) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+      new Date(Date.now() - n * 86400000)
+    );
+  const checkIn = (date: string, overrides: Record<string, unknown> = {}) => ({
+    caseId: 'case_1',
+    clientUid: CLIENT,
+    assignedWorkerId: WORKER,
+    familyEmails: [FAMILY_EMAIL],
+    workerUid: WORKER,
+    workerName: 'Rahima Akter',
+    shiftDate: date,
+    checkInAt: serverTimestamp(),
+    checkOutAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+  const attendanceRef = (f: Firestore, date: string) => doc(f, 'careCases', 'case_1', 'attendance', date);
+  const seedCheckIn = (date: string) =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      const t = Timestamp.now();
+      await setDoc(attendanceRef(ctx.firestore() as unknown as Firestore, date), {
+        ...checkIn(date), checkInAt: t, createdAt: t, updatedAt: t,
+      });
+    });
+
+  it('the assigned worker can check in today; others cannot', async () => {
+    const today = dhakaToday();
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER_B), today), checkIn(today, { workerUid: WORKER_B, assignedWorkerId: WORKER_B })));
+    await assertFails(setDoc(attendanceRef(familyDb(), today), checkIn(today, { workerUid: 'family_1' })));
+    await assertFails(setDoc(attendanceRef(clientDb(), today), checkIn(today, { workerUid: CLIENT })));
+    await assertSucceeds(setDoc(attendanceRef(workerDb(WORKER), today), checkIn(today)));
+  });
+
+  it('a check-in must be for today and at the real time', async () => {
+    const today = dhakaToday();
+    const yesterday = daysAgo(2);
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER), yesterday), checkIn(yesterday)));
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER), today), checkIn(today, { checkInAt: Timestamp.fromDate(new Date(Date.now() - 3 * 3600000)) })));
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER), today), checkIn(today, { checkOutAt: serverTimestamp() })));
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER), today), checkIn(today, { shiftDate: yesterday })));
+    await assertFails(setDoc(attendanceRef(workerDb(WORKER), today), checkIn(today, { location: 'home' })));
+  });
+
+  it('the worker checks out once, at the real time, and cannot change the check-in', async () => {
+    const today = dhakaToday();
+    await seedCheckIn(today);
+    const me = workerDb(WORKER);
+    await assertFails(updateDoc(attendanceRef(me, today), { checkInAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(attendanceRef(me, today), { checkOutAt: Timestamp.fromDate(new Date(Date.now() + 3600000)), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(attendanceRef(workerDb(WORKER_B), today), { checkOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(attendanceRef(me, today), { checkOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(attendanceRef(me, today), { checkOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+  });
+
+  it('the family can see attendance but never change it; strangers cannot see it', async () => {
+    const today = dhakaToday();
+    await seedCheckIn(today);
+    await assertSucceeds(getDoc(attendanceRef(familyDb(), today)));
+    await assertSucceeds(getDocs(query(collection(clientDb(), 'careCases', 'case_1', 'attendance'), where('clientUid', '==', CLIENT))));
+    await assertFails(getDoc(attendanceRef(strangerDb(), today)));
+    await assertFails(updateDoc(attendanceRef(familyDb(), today), { checkOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(attendanceRef(clientDb(), today), { checkOutAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(attendanceRef(clientDb(), today), { familyEmails: [FAMILY_EMAIL, 'brother@example.com'] }));
+  });
+
+  it('an hourly update can have an activity and no vitals (0 = not measured)', async () => {
+    const me = workerDb(WORKER);
+    await assertSucceeds(setDoc(doc(me, 'careCases', 'case_1', 'hourlyLogs', 'log_a'), hourlyLog({
+      activity: 'Breakfast assistance', bloodPressure: '', pulseBpm: 0, tempF: 0, spo2: 0, bloodSugarMmol: '',
+    })));
+    await assertFails(setDoc(doc(me, 'careCases', 'case_1', 'hourlyLogs', 'log_b'), hourlyLog({ pulseBpm: 5 })));
+    await assertFails(setDoc(doc(me, 'careCases', 'case_1', 'hourlyLogs', 'log_c'), hourlyLog({ activity: 'x'.repeat(61) })));
+  });
+
+  it('the daily report accepts mood, food, incident and activities, and checks them', async () => {
+    const me = workerDb(WORKER);
+    const report = (overrides: Record<string, unknown> = {}) => ({
+      caseId: 'case_1', clientUid: CLIENT, assignedWorkerId: WORKER, familyEmails: [FAMILY_EMAIL],
+      workerUid: WORKER, workerName: 'Rahima Akter', reportDate: '2026-12-05', overallCondition: 'stable',
+      daySummary: 'A calm day, ate well and walked twice.', medicationsSummary: 'All doses given',
+      sleepAppetite: 'Slept 2 hours after lunch', nextShiftNotes: '', doctorEscalation: false,
+      moodBehavior: 'calm', foodWaterIntake: 'good', incident: false, incidentDetails: '',
+      activities: ['medication', 'mobility', 'hygiene'], activitiesOther: '',
+      createdAt: serverTimestamp(), ...overrides,
+    });
+    await assertSucceeds(setDoc(doc(me, 'careCases', 'case_1', 'dailyReports', 'rep_a'), report()));
+    await assertFails(setDoc(doc(me, 'careCases', 'case_1', 'dailyReports', 'rep_b'), report({ moodBehavior: 'furious' })));
+    await assertFails(setDoc(doc(me, 'careCases', 'case_1', 'dailyReports', 'rep_c'), report({ activities: ['medication', 'surgery'] })));
+    await assertFails(setDoc(doc(me, 'careCases', 'case_1', 'dailyReports', 'rep_d'), report({ incident: 'yes' })));
+  });
+});

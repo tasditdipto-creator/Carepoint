@@ -89,6 +89,29 @@ Built from the owner's reference picture (kept navy colours and the name "Carepo
   whether to make the Worker Portal invite-only.
 - 6 new rules tests ("Invites by email").
 
+## Phase 1 — Worker Portal redesign: attendance → hourly → daily (owner request, 6 Dec 2026)
+Built from the owner's reference dashboard picture (navy colours kept).
+- **Layout:** sidebar (Overview, My Assignment, Attendance, Hourly Updates, Daily Report, Find Work,
+  My Profile) on computers; scrollable chips on phones. "Emergency? Call 999" card. Files in `src/components/worker/`.
+- **Overview:** greeting with photo, 4 cards (today's shift, attendance status, active assignment,
+  hourly updates sent), Active Assignment card with Check in, hourly timeline, attendance overview
+  (today's progress ring, days/hours this month, last 7 days), recent activities, Daily Care Report.
+  The reference's "Your Rating 4.8 (124 reviews)" card was replaced: no real ratings exist yet (spec 1.14).
+- **Attendance (spec 1.8, first part):** `careCases/{caseId}/attendance/{shiftDate}`. Check in once per
+  day (today in Bangladesh time, checked by the rules), check out once; both times are server time.
+  Night / 24-hour shifts that started yesterday stay open until check-out. Family reads, never writes.
+  Still to do for 1.8: GPS distance to the patient's map pin and the selfie (needs Storage → Blaze plan),
+  missed check-in alerts (needs Cloud Functions → Blaze).
+- **Hourly updates:** need check-in first; new optional `activity` (quick-tap chips); vital signs are
+  optional ("I checked vital signs this hour"); 0 = not measured (rules allow it, family charts skip it).
+  The old form pre-filled fake vitals (120/80, 76 bpm…); now nothing is pre-filled.
+- **Daily report:** new optional fields `moodBehavior`, `foodWaterIntake`, `incident`, `incidentDetails`,
+  `activities[]`, `activitiesOther`; all old fields kept. Save Draft keeps a draft on the device only.
+- **Family Monitor:** "Today with {worker}" card (arrived / left / time on duty, last 7 days, today's
+  hourly timeline), activity titles, "vital signs not checked" instead of zeros, new daily report details,
+  attendance in the downloaded summary. Admin case view shows attendance.
+- 6 new rules tests ("Worker daily work"); 47 pass.
+
 ## Open questions for the owner
 1. (Later) Upgrade Firebase to Blaze when ready for the AI assistant and server features.
 2. Real photos for each care type; price list per service.

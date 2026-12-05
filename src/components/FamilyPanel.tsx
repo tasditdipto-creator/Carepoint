@@ -17,11 +17,15 @@ import {
   Utensils,
 } from 'lucide-react';
 import {
+  Attendance,
+  CARE_ACTIVITY_LABELS,
   CareCase,
   CareCasePrivateDetails,
   CONDITION_FLAG_LABELS,
   DailyReport,
   HourlyLog,
+  INTAKE_LABELS,
+  MOOD_BEHAVIOR_LABELS,
   OVERALL_CONDITION_LABELS,
   PATIENT_CATEGORY_LABELS,
   SHIFT_TYPE_LABELS,
@@ -33,7 +37,10 @@ import {
   subscribeFamilyCareCases,
 } from '../services/careService';
 import { formatDhakaDateTime } from '../lib/time';
+import { hasVitals, timeOf } from '../lib/shift';
+import { subscribeCaseAttendance } from '../services/attendance';
 import { CaseFamilyAccess } from './CaseFamilyAccess';
+import { TodayCareCard } from './family/TodayCareCard';
 
 interface FamilyPanelProps {
   user: User | null;
@@ -94,6 +101,13 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
 
   const [hourlyLogs, setHourlyLogs] = useState<HourlyLog[]>([]);
   const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
+  const [attendance, setAttendance] = useState<Attendance[]>([]);
+  // Ticks every minute so "on duty for…" and the hourly timeline stay current.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
 
   const [chartMetric, setChartMetric] = useState<'spo2' | 'pulseBpm' | 'tempF'>('spo2');
@@ -141,6 +155,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     if (!user || !activeCase) {
       setHourlyLogs([]);
       setDailyReports([]);
+      setAttendance([]);
       setPrivateDetails(null);
       return;
     }
@@ -148,6 +163,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     const viewer = { uid: user.uid, email: user.email || '', isAdmin };
     const unsubLogs = subscribeCaseHourlyLogs(activeCase, viewer, setHourlyLogs);
     const unsubReports = subscribeCaseDailyReports(activeCase, viewer, setDailyReports);
+    const unsubAttendance = subscribeCaseAttendance(activeCase, viewer, setAttendance);
     // Address, emergency phone and doctor contact are visible only to the family member who
     // booked the care and to Carepoint staff — not to invited viewers.
     if (activeCase.clientUid === user.uid || isAdmin) {
@@ -161,6 +177,7 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     return () => {
       unsubLogs();
       unsubReports();
+      unsubAttendance();
     };
   }, [user, activeCase, isAdmin]);
 
@@ -250,12 +267,16 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     return dailyReports.filter((r) => r.reportDate === selectedDateFilter);
   }, [dailyReports, selectedDateFilter]);
 
-  const latestLog = hourlyLogs[0] ?? null;
+  /** Newest hourly update that has vital signs (caregivers don't measure every hour). */
+  const latestLog = useMemo(() => hourlyLogs.find(hasVitals) ?? null, [hourlyLogs]);
 
   // Chronological logs for interactive SVG vital trend plotting (oldest -> newest)
   const chronologicalLogs = useMemo(() => {
-    return [...filteredLogs].reverse().slice(-14);
-  }, [filteredLogs]);
+    // Only hours where this vital sign was measured (0 = not checked).
+    const metricOf = (l: HourlyLog) =>
+      chartMetric === 'spo2' ? l.spo2 : chartMetric === 'pulseBpm' ? l.pulseBpm : l.tempF;
+    return [...filteredLogs].filter((l) => metricOf(l) > 0).reverse().slice(-14);
+  }, [filteredLogs, chartMetric]);
 
   useEffect(() => {
     if (chronologicalLogs.length > 0) {
@@ -324,10 +345,14 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
     } else {
       filteredLogs.forEach((l) => {
         lines.push(
-          `[${l.logDate} ${l.hourSlot}] Flag: ${CONDITION_FLAG_LABELS[l.conditionFlag]} | BP: ${
-            l.bloodPressure || '-'
-          } | Pulse: ${l.pulseBpm} bpm | Temp: ${l.tempF} F | SpO2: ${l.spo2}% | Sugar: ${
-            l.bloodSugarMmol || '-'
+          `[${l.logDate} ${l.hourSlot}]${l.activity ? ` ${l.activity} |` : ''} Flag: ${
+            CONDITION_FLAG_LABELS[l.conditionFlag]
+          } | ${
+            hasVitals(l)
+              ? `BP: ${l.bloodPressure || '-'} | Pulse: ${l.pulseBpm || '-'} | Temp: ${
+                  l.tempF || '-'
+                } F | SpO2: ${l.spo2 || '-'}% | Sugar: ${l.bloodSugarMmol || '-'}`
+              : 'Vitals not checked'
           }`
         );
         lines.push(`  Medication: ${l.medicationGiven || 'None'}`);
@@ -349,7 +374,32 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
         lines.push(`  Summary: ${r.daySummary}`);
         lines.push(`  Medications: ${r.medicationsSummary}`);
         lines.push(`  Sleep & Appetite: ${r.sleepAppetite}`);
+        if (r.moodBehavior) lines.push(`  Mood & Behavior: ${MOOD_BEHAVIOR_LABELS[r.moodBehavior]}`);
+        if (r.foodWaterIntake) lines.push(`  Food & Water: ${INTAKE_LABELS[r.foodWaterIntake]}`);
+        if (r.activities?.length) {
+          lines.push(
+            `  Activities: ${r.activities
+              .map((a) => (a === 'other' && r.activitiesOther ? r.activitiesOther : CARE_ACTIVITY_LABELS[a]))
+              .join(', ')}`
+          );
+        }
+        if (r.incident) lines.push(`  Incident: ${r.incidentDetails}`);
         if (r.nextShiftNotes) lines.push(`  Next Shift Plan: ${r.nextShiftNotes}`);
+      });
+    }
+
+    lines.push('', '--- ATTENDANCE ---');
+    const shownAttendance =
+      selectedDateFilter === 'all'
+        ? attendance
+        : attendance.filter((a) => a.shiftDate === selectedDateFilter);
+    if (shownAttendance.length === 0) {
+      lines.push('No check-ins for this period.');
+    } else {
+      shownAttendance.forEach((a) => {
+        lines.push(
+          `[${a.shiftDate}] ${a.workerName} | In: ${timeOf(a.checkInAt)} | Out: ${timeOf(a.checkOutAt)}`
+        );
       });
     }
 
@@ -462,6 +512,14 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
         </div>
       ) : (
         <>
+          {/* Today: has the caregiver arrived, and which hours have updates */}
+          <TodayCareCard
+            careCase={activeCase}
+            attendance={attendance}
+            logs={hourlyLogs}
+            now={now}
+          />
+
           {/* Patient Summary & Latest Vitals Snapshot */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-5 bg-white border border-[#DCE6F7] rounded-xl p-6 space-y-4">
@@ -560,19 +618,19 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl">
                   <p className="text-[11px] text-white/60">Pulse</p>
                   <p className="font-mono text-base sm:text-lg font-semibold text-sky-300 tabular-nums mt-1">
-                    {latestLog ? `${latestLog.pulseBpm} bpm` : '—'}
+                    {latestLog?.pulseBpm ? `${latestLog.pulseBpm} bpm` : '—'}
                   </p>
                 </div>
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl">
                   <p className="text-[11px] text-white/60">Temperature</p>
                   <p className="font-mono text-base sm:text-lg font-semibold text-white tabular-nums mt-1">
-                    {latestLog ? `${latestLog.tempF} °F` : '—'}
+                    {latestLog?.tempF ? `${latestLog.tempF} °F` : '—'}
                   </p>
                 </div>
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl">
                   <p className="text-[11px] text-white/60">SpO2</p>
                   <p className="font-mono text-base sm:text-lg font-semibold text-sky-300 tabular-nums mt-1">
-                    {latestLog ? `${latestLog.spo2}%` : '—'}
+                    {latestLog?.spo2 ? `${latestLog.spo2}%` : '—'}
                   </p>
                 </div>
                 <div className="p-3 bg-white/5 border border-white/10 rounded-xl">
@@ -802,6 +860,11 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
                         </span>
                       </div>
 
+                      {log.activity && (
+                        <h4 className="text-base font-semibold text-[#0B1F52]">{log.activity}</h4>
+                      )}
+
+                      {hasVitals(log) ? (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-2.5 px-3 bg-slate-50 border border-slate-100 rounded-lg text-xs">
                         <div>
                           <span className="text-slate-500 block">BP</span>
@@ -812,38 +875,50 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
                         <div>
                           <span className="text-slate-500 block">Pulse</span>
                           <span className="font-mono font-medium text-slate-900 tabular-nums">
-                            {log.pulseBpm} bpm
+                            {log.pulseBpm ? `${log.pulseBpm} bpm` : '—'}
                           </span>
                         </div>
                         <div>
                           <span className="text-slate-500 block">Temp</span>
                           <span className="font-mono font-medium text-slate-900 tabular-nums">
-                            {log.tempF} °F
+                            {log.tempF ? `${log.tempF} °F` : '—'}
                           </span>
                         </div>
                         <div>
                           <span className="text-slate-500 block">SpO2 / Sugar</span>
                           <span className="font-mono font-medium text-slate-900 tabular-nums">
-                            {log.spo2}% {log.bloodSugarMmol ? `/ ${log.bloodSugarMmol}` : ''}
+                            {log.spo2 ? `${log.spo2}%` : '—'}{' '}
+                            {log.bloodSugarMmol ? `/ ${log.bloodSugarMmol}` : ''}
                           </span>
                         </div>
                       </div>
+                      ) : (
+                        <p className="text-xs text-slate-500">Vital signs not checked this hour.</p>
+                      )}
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
-                        <p>
-                          <span className="font-semibold text-slate-900">Medication:</span>{' '}
-                          {log.medicationGiven || 'None scheduled'}
-                        </p>
-                        <p>
-                          <span className="font-semibold text-slate-900">Meal &amp; Fluids:</span>{' '}
-                          {log.mealHydration || 'Recorded in notes'}
-                        </p>
-                      </div>
+                      {(log.medicationGiven || log.mealHydration) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
+                          {log.medicationGiven && (
+                            <p>
+                              <span className="font-semibold text-slate-900">Medicine:</span>{' '}
+                              {log.medicationGiven}
+                            </p>
+                          )}
+                          {log.mealHydration && (
+                            <p>
+                              <span className="font-semibold text-slate-900">Food &amp; water:</span>{' '}
+                              {log.mealHydration}
+                            </p>
+                          )}
+                        </div>
+                      )}
 
-                      <p className="text-xs text-slate-600">
-                        <span className="font-semibold text-slate-900">Mood &amp; Mobility:</span>{' '}
-                        {log.moodMobility}
-                      </p>
+                      {log.moodMobility && (
+                        <p className="text-xs text-slate-600">
+                          <span className="font-semibold text-slate-900">Mood &amp; movement:</span>{' '}
+                          {log.moodMobility}
+                        </p>
+                      )}
                       <p className="text-sm text-slate-800 leading-relaxed pt-2 border-t border-slate-100">
                         {log.notes}
                       </p>
@@ -897,6 +972,49 @@ export const FamilyPanel: React.FC<FamilyPanelProps> = ({ user, isAdmin, onSignI
                           {OVERALL_CONDITION_LABELS[rep.overallCondition]}
                         </span>
                       </div>
+
+                      {(rep.moodBehavior || rep.foodWaterIntake) && (
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          {rep.moodBehavior && (
+                            <div className="p-2.5 bg-[#F5F8FE] border border-[#E3EBF8] rounded-lg">
+                              <span className="block text-slate-500">Mood &amp; behavior</span>
+                              <span className="font-semibold text-slate-900">
+                                {MOOD_BEHAVIOR_LABELS[rep.moodBehavior]}
+                              </span>
+                            </div>
+                          )}
+                          {rep.foodWaterIntake && (
+                            <div className="p-2.5 bg-[#F5F8FE] border border-[#E3EBF8] rounded-lg">
+                              <span className="block text-slate-500">Food &amp; water</span>
+                              <span className="font-semibold text-slate-900">
+                                {INTAKE_LABELS[rep.foodWaterIntake]}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {rep.activities && rep.activities.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {rep.activities.map((a) => (
+                            <span
+                              key={a}
+                              className="text-xs text-[#1E50C8] bg-[#EBF2FF] border border-[#C9DAFB] px-2 py-0.5 rounded-full"
+                            >
+                              {a === 'other' && rep.activitiesOther
+                                ? rep.activitiesOther
+                                : CARE_ACTIVITY_LABELS[a]}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {rep.incident && (
+                        <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
+                          <span className="font-semibold">Incident: </span>
+                          {rep.incidentDetails}
+                        </div>
+                      )}
 
                       {rep.doctorEscalation && (
                         <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-800 flex items-center gap-2">
